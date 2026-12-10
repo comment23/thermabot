@@ -29,10 +29,11 @@ LABEL \
     org.opencontainers.image.version="${VERSION}" \
     org.opencontainers.image.revision="${REVISION}"
 
+# Replace the base's exact OpenSSL pins so patched Alpine packages can be installed.
 # Argon2 bindings are sdist-only on Alpine; remove build tools and unused base utilities.
 COPY requirements.runtime.lock /tmp/requirements.lock
 RUN apk upgrade --no-cache \
- && apk add --no-cache python3 py3-pip \
+ && apk add --no-cache "libcrypto3>=3.5.10-r0" "libssl3>=3.5.10-r0" python3 py3-pip \
  && apk add --no-cache --virtual .build-deps build-base \
  && /usr/bin/python3 -m venv /venv \
  && /venv/bin/pip install --require-hashes -r /tmp/requirements.lock \
