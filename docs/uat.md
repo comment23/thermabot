@@ -148,6 +148,16 @@ The suite checks customer actions end to end:
   after source-app shutdown; a simulated future clock checks comparison retention and
   settings-change disclosure. Basic short-history scenarios alone do not certify these cases.
 
+Stop notifications have separate mocked lifecycle regressions in
+[`test_main.py`](../tests/integration/test_main.py): synthetic Active stops, HA mirror
+disable, restart-to-Watch, deduplication, delayed delivery and interrupted-delivery replay.
+The customer lab remains SHADOW-only; do not enable Control to test a notification.
+For an authorized HA integration check, install the
+[notification automation](../deploy/ha/thermabot_notifications.yaml), configure its
+webhook as described in [setup](setup.md#home-assistant-stop-notifications), then use
+**Model > Send test alert** and verify HA plus phone delivery. Mocked tests do not establish
+actual HA automation or mobile delivery.
+
 JUnit includes requirement tags and all journey outcomes. The page-fixture journeys also
 save screenshots and live JSON evidence in `.uat-results` when requested, on pass or fail.
 Onboarding/restart results are in JUnit. Nothing is uploaded.

@@ -142,6 +142,99 @@ stays stopped across restart; Watch resumes as Watch; Active returns to Watch an
 a new seven-day evidence window and Owner approval. A restart notice remains until
 acknowledged. Neither starting Watch nor restarting authorizes thermostat control.
 
+## Home Assistant stop notifications
+
+Thermabot sends an `alert` envelope with key `control_stopped` when Active control
+transitions to stopped/disabled or returns to Watch, including an Active-to-Watch restart.
+An Owner/Admin Stop is detected immediately after the stop attempt, even if its comfort
+handoff fails. An HA enable-mirror change is detected on the next tick (normally within
+60 seconds). The message includes any stop warning and asks you to check the thermostat.
+Repeated stopped ticks do not repeat the alert; another Active session can produce a new
+stop alert. Stopping Watch does not alert. Degraded states and overrides that retain an
+Active base are not stops and do not produce this notification.
+
+### Prerequisites
+
+The **running Thermabot build must include the `control_stopped` notification feature**
+(add-on `0.7.0-rc.2` or a later build retaining this feature).
+Editing HA automations or checking out this source does not upgrade an already-installed
+add-on/container. Confirm the installed build's release notes before relying on stop alerts.
+The general **Send test alert** button can work on older builds without proving they emit
+automatic stop notifications.
+
+An HA administrator installs the automation. Thermabot does not need a more privileged
+HA token: alerts use a separate local webhook. Phone delivery also requires an already
+configured HA notification service and working notification permissions on that phone.
+
+### Install and connect
+
+1. Add [the notification automation](../deploy/ha/thermabot_notifications.yaml) as a list
+   item in `automations.yaml`, using a new long random webhook ID. Preserve existing
+   automations and do not reuse the heartbeat ID. Treat the ID/full webhook URL as a
+   credential; do not put the real value in source control, screenshots or shared logs.
+2. Replace `notify.notify` with your intended phone or notification-group service. In
+   HA **Developer tools > Actions**, confirm that service exists and can notify the
+   intended recipient. Do not select every discovered phone by default. The first
+   automation action also creates a persistent notification in HA. Remove the second
+   action for HA-only alerts.
+3. Reload HA automations and confirm **thermabot: Active control stopped** is enabled.
+   Open the Thermabot add-on/app's **Configuration** tab, show unused optional options
+   if necessary, and save these fields without replacing unrelated options:
+
+   ```yaml
+   alert_webhook_url: "http://<home-assistant>:8123/api/webhook/<your-alert-webhook-id>"
+   alert_webhook_token: ""
+   ```
+
+   Use an HA address reachable **from the Thermabot container**, not an ingress or
+   Supervisor API URL. For a standalone install, set `ALERT_WEBHOOK_URL` to that same
+   URL and leave `ALERT_WEBHOOK_TOKEN` blank. HA webhook triggers do not use Bearer
+   authentication. Keep `local_only: true`; do not expose the webhook on the internet
+   or change the independent heartbeat/watchdog configuration.
+4. Arrange an approved restart to load the environment setting. **Restarting Active
+   control interrupts it and returns it to Watch**; do not restart an Active system
+   merely to test notifications. Startup never resumes control automatically.
+5. As Owner, open **Model** and select **Send test alert**. Confirm that the HA notification
+   and your chosen phone/group both receive it. A webhook HTTP success means HA accepted
+   the request, not that a phone received it; inspect HA automation traces if delivery fails.
+
+### Commissioning checklist
+
+- [ ] The installed/running Thermabot build includes automatic stop alerts, not just
+  the general test-alert endpoint.
+- [ ] The HA automation is enabled and uses a distinct, private, local-only webhook ID.
+- [ ] Thermabot's saved alert URL matches that ID, and the running process has loaded it.
+- [ ] **Model > Send test alert** creates a fresh HA automation trace and a persistent HA
+  notification; the intended phone/group receives the same message if configured.
+- [ ] The test leaves Thermabot's run mode, enable mirror, thermostat and watchdog unchanged.
+
+Do not start Active control, toggle its enable mirror or actuate HVAC to complete this
+checklist. Observe the automatic alert at the next independently authorized real stop;
+record that separately from testing the notification delivery route.
+
+### Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| No HA automation trace after Send test alert | Confirm the automation is enabled, the webhook IDs match, and the internal HA URL is reachable from the container. Check that Thermabot loaded its saved options. |
+| Thermabot reports failed delivery | Check the add-on/container logs for `failed:no webhook url`, HTTP failures or transport errors. Never share unredacted URLs/tokens. |
+| HA notification appears but no phone message | Inspect the notification action in the HA trace, confirm the selected phone/group service, and check the phone's notification permissions. |
+| Send test alert works but an automatic stop does not notify | Confirm the running build includes `control_stopped` emission. Watch Stop, temporary Active-base degradation and overrides intentionally do not emit it. |
+| Add-on options cannot be saved or return Unauthorized | Use an authorized HA administrator in the add-on/app UI. Do not grant the runtime bot token administrator access or assume automation access includes Supervisor access. |
+
+Delivery runs in the background so a slow or unavailable notification endpoint cannot
+delay Stop or safety checks. Failed requests retry after 1, 5 and 15 minutes using the
+existing alert webhook. Stop alerts and their delivery result are saved in the local
+`alerts` table; interrupted, pending deliveries resume on startup. A missing URL or
+exhausted retries is logged as a delivery failure, not success. Delivery is at-least-once:
+an interruption after HA accepted a request can repeat a phone notification; the supplied
+automation updates one persistent notification rather than stacking duplicates.
+
+This is not an independent crash detector. A dead container, lost network or unavailable
+HA cannot deliver an immediate stop alert. An Active restart notifies when Thermabot runs
+again. Keep an independent HA heartbeat-loss monitor for outages while Thermabot is down;
+the separate HVAC watchdog is not replaced or enabled by this notification automation.
+
 ## Daily SHADOW report
 
 The read-only soak report uses an Owner/Admin session cookie to read `/api/status`,

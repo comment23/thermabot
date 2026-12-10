@@ -1,0 +1,37 @@
+# Add this list item to automations.yaml. Choose a long random webhook ID, and set
+# alert_webhook_url / ALERT_WEBHOOK_URL to its full HA webhook URL. Leave the alert
+# token blank: HA webhook triggers use the webhook ID, not Bearer authentication.
+# Keep this separate from the heartbeat webhook. Replace notify.notify with your
+# phone/group service, or remove that action for HA-only notifications.
+
+- id: thermabot_alert_notifications
+  alias: "thermabot: Active control stopped"
+  description: "Notify when Active control stops or returns to Watch; also accept test alerts."
+  mode: queued
+  max: 25
+  trigger:
+    - platform: webhook
+      webhook_id: replace-with-a-random-alert-webhook-id
+      allowed_methods: [POST]
+      local_only: true
+  condition:
+    - condition: template
+      value_template: >-
+        {% set data = trigger.json | default({}, true) %}
+        {{ data is mapping
+           and data.get('source') == 'thermabot'
+           and data.get('kind') == 'alert'
+           and data.get('key') in ['control_stopped', 'test']
+           and data.get('status') == 'open'
+           and data.get('title') is string
+           and data.get('text') is string }}
+  action:
+    - service: persistent_notification.create
+      data:
+        notification_id: "thermabot_{{ trigger.json.key }}"
+        title: "{{ trigger.json.title }}"
+        message: "{{ trigger.json.text }}"
+    - service: notify.notify
+      data:
+        title: "{{ trigger.json.title }}"
+        message: "{{ trigger.json.text }}"

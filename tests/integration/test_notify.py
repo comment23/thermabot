@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import pytest
+import yaml
+from jinja2 import Environment, StrictUndefined
 
 from thermabot.adapters.notify import RETRY_DELAYS_S, Notifier, alert_envelope, envelope
 from thermabot.core.types import AlertEvent
@@ -92,3 +95,40 @@ async def test_transport_error_and_no_url_never_raise() -> None:
     assert await n.deliver({}) == "failed:ConnectError" and len(sleeps) == 3
     assert await Notifier(None, None).deliver({}) == "failed:no webhook url"
     await n.aclose()
+
+
+@pytest.mark.brd("FR-ALR-1")
+@pytest.mark.parametrize(
+    ("changes", "accepted"),
+    [
+        ({}, True),
+        ({"key": "test"}, True),
+        ({"source": "other"}, False),
+        ({"kind": "weekly_summary"}, False),
+        ({"key": "override"}, False),
+        ({"status": "closed"}, False),
+        ({"text": None}, False),
+    ],
+)
+def test_ha_notification_automation_filters_and_renders_alerts(
+    changes: dict[str, object], accepted: bool
+) -> None:
+    path = Path(__file__).resolve().parents[2] / "deploy" / "ha" / "thermabot_notifications.yaml"
+    automation = yaml.safe_load(path.read_text(encoding="utf-8"))[0]
+    body = envelope(
+        "alert", "control_stopped", "warn", "open", "Control stopped", "Check the thermostat.", T0
+    )
+    body.update(changes)
+    trigger = {"json": body}
+    jinja = Environment(undefined=StrictUndefined)
+    condition = jinja.from_string(automation["condition"][0]["value_template"])
+    assert (condition.render(trigger=trigger).strip() == "True") == accepted
+    if accepted:
+        for action in automation["action"]:
+            data = {
+                key: jinja.from_string(value).render(trigger=trigger)
+                for key, value in action["data"].items()
+            }
+            assert data["message"] == body["text"] and data["title"] == body["title"]
+            if action["service"] == "persistent_notification.create":
+                assert data["notification_id"] == f"thermabot_{body['key']}"

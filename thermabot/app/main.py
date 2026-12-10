@@ -35,7 +35,7 @@ from thermabot.app.auth import Auth
 from thermabot.app.controller import Controller, parse_last_reported, thermostat
 from thermabot.app.jobs import Background
 from thermabot.app.loops import HEARTBEAT_ENTITY, TICK_S, Jobs, Loops, slot_store
-from thermabot.app.routes_api import Ctx, _kv_put, load_settings
+from thermabot.app.routes_api import Ctx, _kv_put, load_settings, stop_warning_of
 from thermabot.app.routes_ui import SUMMARY_KEY
 from thermabot.config import Env, Settings
 from thermabot.core import explain as explain_plan
@@ -64,6 +64,7 @@ log = logging.getLogger(__name__)
 FORECAST_TIMEOUT_S = 15.0  # replan must always produce a plan (fallback) quickly
 BG_JOB_TIMEOUT_S = 600.0  # refit / rollup run off-loop; bounded so they can't pile up
 SAMPLE_READ_TIMEOUT_S = 5.0  # extra sampler reads (blower, compressor, outdoor, rooms)
+ALERT_SHUTDOWN_TIMEOUT_S = 5.0
 CATCHUP_EVERY = timedelta(hours=6)  # no model yet: try a refit at most this often
 MIGRATION_BY = "migration-v0.1.11"  # updated_by of the first-start settings row (FR-CFG-1)
 SENSORS_MIGRATION_BY = "migration-v0.6.1"  # updated_by of the one-time env sensors seed
@@ -138,8 +139,16 @@ class Runtime:
     last_catchup: datetime | None = None
     prev_presence: Presence | None = None  # v0.6.2: carries away_since/since across ticks
     seasonal_block: str | None = None
+    active_control: bool = False
+    control_alert_task: asyncio.Task[None] | None = None
 
     async def tick(self, now: datetime) -> None:
+        try:
+            await self._tick(now)
+        finally:
+            self.control_state_changed()
+
+    async def _tick(self, now: datetime) -> None:
         """D§1.3: read the thermostat + mirror, run the controller (guards decide writes)."""
         saved = load_settings(self.ctx)
         # Keep the adapter/controller bound to the same entity until restart, while
@@ -737,6 +746,69 @@ class Runtime:
             envelope("alert", "test", "info", "open", "thermabot alert", text, self.clock())
         )
 
+    def control_state_changed(self) -> None:
+        """Queue an edge alert without delaying Stop or any thermostat safety checks."""
+        try:
+            eff = self.ctx.eff()
+            active = eff.base == "ACTIVE"
+            if self.active_control and not active:
+                now = self.clock().astimezone(UTC).isoformat()
+                text = (
+                    f"Active control stopped. Thermabot is now {eff.label}. "
+                    "Check the thermostat and Thermabot status before restarting control."
+                )
+                warning = stop_warning_of(self.ctx)
+                if warning:
+                    text += f" {warning}"
+                self.conn.execute(
+                    "INSERT INTO alerts"
+                    " (key, severity, opened_at, closed_at, message, delivery)"
+                    " VALUES ('control_stopped', 'warn', ?, ?, ?, 'pending')",
+                    (now, now, text),
+                )
+            self.active_control = active
+            if (self.control_alert_task is None or self.control_alert_task.done()) and (
+                self.conn.execute(
+                    "SELECT 1 FROM alerts"
+                    " WHERE key='control_stopped' AND delivery='pending' LIMIT 1"
+                ).fetchone()
+            ):
+                task = asyncio.create_task(
+                    self.deliver_control_alerts(), name="thermabot-control-stopped"
+                )
+                self.control_alert_task = task
+                self.pending.add(task)
+                task.add_done_callback(self.pending.discard)
+        except sqlite3.Error:
+            log.exception("control stop notification could not be queued")
+
+    async def deliver_control_alerts(self) -> None:
+        """Pending event rows survive interrupted delivery; the webhook may receive a retry."""
+        try:
+            while row := self.conn.execute(
+                "SELECT id, opened_at, message FROM alerts"
+                " WHERE key='control_stopped' AND delivery='pending' ORDER BY id LIMIT 1"
+            ).fetchone():
+                result = await self.notifier.deliver(
+                    envelope(
+                        "alert",
+                        "control_stopped",
+                        "warn",
+                        "open",
+                        "thermabot Active control stopped",
+                        row["message"],
+                        datetime.fromisoformat(row["opened_at"]),
+                    )
+                )
+                self.conn.execute(
+                    "UPDATE alerts SET delivery=?, last_sent_at=? WHERE id=?",
+                    (result, self.clock().astimezone(UTC).isoformat(), row["id"]),
+                )
+                if result != "ok":
+                    log.warning("control stop notification not delivered: %s", result)
+        except (sqlite3.Error, ValueError):
+            log.exception("control stop notification failed; pending alerts retained")
+
     async def apply_timezone(self) -> None:
         """Env.TZ when set, else Home Assistant's time_zone, else UTC. One zone for
         schedules, guards and the UI. An unknown name is skipped."""
@@ -753,6 +825,11 @@ class Runtime:
         log.info("schedule time zone is %s", zone.key)
 
     async def aclose(self) -> None:
+        if self.control_alert_task is not None and not self.control_alert_task.done():
+            try:
+                await asyncio.wait_for(self.control_alert_task, ALERT_SHUTDOWN_TIMEOUT_S)
+            except TimeoutError:
+                log.warning("control stop notification interrupted; pending alerts retained")
         for t in list(self.pending):
             t.cancel()
         try:
@@ -920,6 +997,10 @@ def build(
         open_meteo_transport=open_meteo_transport,
         heartbeat=heartbeat,
     )
+    state = db.read_bot_state(conn)
+    rt.active_control = bool(
+        state is not None and state.kill_switch == "on" and state.run_mode == "active"
+    )
     loops.jobs = Jobs(
         tick=rt.tick,
         replan=rt.replan,
@@ -934,6 +1015,7 @@ def build(
     ctx.set_mirror = ha.set_mirror
     ctx.replan = loops.trigger_replan
     ctx.send_alert = rt.send_alert
+    ctx.control_state_changed = rt.control_state_changed
     return rt
 
 
@@ -961,6 +1043,7 @@ def create_app(env: Env | None = None, **kw: Any) -> FastAPI:
                 )
                 db.audit(rt.conn, "system", "restart_to_shadow", {}, now=now)
             log.warning("restart returned control to SHADOW; Owner approval is required")
+        rt.control_state_changed()
         persist_effective_settings(rt.ctx)  # v0.1.11 first-start row (FR-CFG-1)
         rt.ctx.started_at = rt.clock()
         await rt.apply_timezone()
