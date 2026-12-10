@@ -31,7 +31,8 @@ LABEL \
 
 # Argon2 bindings are sdist-only on Alpine; remove build tools and unused base utilities.
 COPY requirements.runtime.lock /tmp/requirements.lock
-RUN apk add --no-cache python3 py3-pip \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache python3 py3-pip \
  && apk add --no-cache --virtual .build-deps build-base \
  && /usr/bin/python3 -m venv /venv \
  && /venv/bin/pip install --require-hashes -r /tmp/requirements.lock \

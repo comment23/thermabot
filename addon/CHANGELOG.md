@@ -6,6 +6,8 @@
   with warnings, retries, deduplication and interrupted-delivery recovery.
 - Document HA persistent/phone notification setup and verification. The alert webhook
   must be configured separately from the heartbeat; failed Test alerts report an error.
+- Apply Alpine package security updates newer than the base image before installing
+  the application; keep native architecture startup and vulnerability scans mandatory.
 - Application version remains `0.7.0`. Publish new `0.7.0-rc.2` native amd64/aarch64
   images from `main` only after CI passes; do not overwrite rc.1.
 - Updating restarts Active into Watch, never resumes Control automatically, and does not

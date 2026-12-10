@@ -8,6 +8,8 @@ HA-routed stop notifications, room research tools, room UI and Simple preference
 Record HEAD, dirty-source identity
 and application-source SHA-256 before/after; a HEAD commit alone does not identify
 uncommitted code. This run does not certify an existing tag or published image.
+The notification candidate also refreshes Alpine base packages and the development-only
+cache-lock security floor; native image startup/scans remain required publication checks.
 
 Historical version-1 target (retain previous evidence under that identity):
 

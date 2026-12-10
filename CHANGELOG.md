@@ -24,6 +24,9 @@ enable Control, or satisfy the pending live SHADOW soak and Owner-review gates.
 - Report a failed Test alert explicitly rather than claiming success. Extend the mocked
   lifecycle regressions and SHADOW-only customer journeys; real HA/mobile delivery remains
   an external commissioning check, not an automated acceptance claim.
+- Refresh Alpine base packages during add-on builds and raise the development-only
+  `filelock` security floor to `4.3.0`, resolving newly disclosed dependency/image findings
+  without suppressing the required publication scans.
 
 ## 0.7.0-rc.1 - 2026-11-26 (prerelease)
 
