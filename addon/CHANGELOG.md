@@ -1,5 +1,20 @@
 # thermabot add-on changelog
 
+## 0.7.0-rc.2 - 2026-12-10 (prerelease)
+
+- Include Active-control stop/return-to-Watch alerts through the optional alert webhook,
+  with warnings, retries, deduplication and interrupted-delivery recovery.
+- Document HA persistent/phone notification setup and verification. The alert webhook
+  must be configured separately from the heartbeat; failed Test alerts report an error.
+- Apply Alpine package security updates newer than the base image before installing
+  the application, replacing exact OpenSSL library pins with a `3.5.10-r0` security
+  floor; keep native architecture startup and vulnerability scans mandatory.
+- Application version remains `0.7.0`. Publish new `0.7.0-rc.2` native amd64/aarch64
+  images from `main` only after CI passes; do not overwrite rc.1.
+- Updating restarts Active into Watch, never resumes Control automatically, and does not
+  satisfy live HA/mobile delivery, seven-day SHADOW or Owner-review gates. No GitHub
+  release or version tag is created by this add-on update.
+
 ## 0.7.0-rc.1 - 2026-11-26 (prerelease)
 
 - Application version 0.7.0, with room insights, temperature tables, all ten researched

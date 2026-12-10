@@ -344,8 +344,9 @@ def test_health_audit_model_routes(tmp_path: Path) -> None:
     ctx, _, c = make(tmp_path)
     sent: list[str] = []
 
-    async def alert(msg: str) -> None:
+    async def alert(msg: str) -> str:
         sent.append(msg)
+        return "ok"
 
     ctx.send_alert = alert
     h = login(c, "alex")
@@ -356,6 +357,16 @@ def test_health_audit_model_routes(tmp_path: Path) -> None:
     assert c.post("/api/model/refit", headers=h).status_code == 200
     assert c.post("/api/fan-experiment", json={"override_id": 99}, headers=h).status_code == 404
     assert c.post("/api/guest", json={"on": True}, headers=h).status_code == 200
+
+
+@pytest.mark.brd("FR-ALR-1")
+def test_failed_alert_test_does_not_claim_success(tmp_path: Path) -> None:
+    ctx, _, c = make(tmp_path)
+    h = login(c, "alex")
+    response = c.post("/api/alerts/test", headers=h)
+    assert response.status_code == 502 and "not delivered" in response.json()["detail"]
+    row = ctx.conn.execute("SELECT detail_json FROM audit WHERE action='alert_test'").fetchone()
+    assert "failed:" in row["detail_json"]
 
 
 @pytest.mark.brd("FR-MODE-3")

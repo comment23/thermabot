@@ -17,3 +17,5 @@ playwright
 pytest-cov
 pyyaml
 pip-audit
+# Security floor for pip-audit's transitive cache lock.
+filelock>=4.3.0

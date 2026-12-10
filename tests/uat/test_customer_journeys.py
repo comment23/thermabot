@@ -151,6 +151,7 @@ def test_customer_sees_runtime_sensor_fault_and_recovery(
 
 @pytest.mark.brd("FR-KILL-1")
 @pytest.mark.brd("FR-KILL-2")
+@pytest.mark.brd("FR-ALR-1")
 def test_customer_starts_watch_and_stops_without_writes(page: Page, srv: Srv, lab: Lab) -> None:
     login(page, srv, "alex")
     expect(page.locator("[data-testid=state-badge]")).to_have_attribute("data-state", "DISABLED")
@@ -164,6 +165,12 @@ def test_customer_starts_watch_and_stops_without_writes(page: Page, srv: Srv, la
     expect(page.locator("[data-testid=state-badge]")).to_have_attribute("data-state", "DISABLED")
     assert lab.evidence()["kill_switch"] == "off"
     assert lab.evidence()["climate_service_calls"] == []
+    assert (
+        lab.runtime.conn.execute(
+            "SELECT COUNT(*) FROM alerts WHERE key='control_stopped'"
+        ).fetchone()[0]
+        == 0
+    )
     assert_page_healthy(page, srv)
 
 

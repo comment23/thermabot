@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, Page, expect
@@ -14,6 +15,31 @@ from tests.e2e.conftest import PW, Srv, assert_page_healthy, login
 from tests.e2e.test_p3_settings import _open
 from tests.uat.conftest import customer_page
 from tests.uat.test_customer_journeys import apply_scenario
+
+
+@pytest.mark.brd("FR-ALR-1")
+def test_customer_sends_test_notification_without_starting_control(
+    page: Page, srv: Srv, lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    messages: list[dict[str, Any]] = []
+
+    async def accept(body: dict[str, Any]) -> None:
+        messages.append(body)
+
+    monkeypatch.setattr(lab.runtime.notifier, "_post", accept)
+    lab.runtime.notifier.url = "http://ha.test/api/webhook/uat-alerts"
+    login(page, srv, "alex")
+    before = lab.evidence()
+    mirror = lab.transport.ha.states["input_boolean.thermabot_enabled"]["state"]
+    page.goto(srv.url + "/model")
+    page.get_by_role("button", name="Send test alert", exact=True).click()
+    expect(page.locator("[data-testid=toast]")).to_contain_text("Test alert sent")
+    assert len(messages) == 1
+    assert messages[0]["key"] == "test" and messages[0]["kind"] == "alert"
+    assert messages[0]["text"] == "thermabot test alert"
+    assert lab.evidence()["kill_switch"] == before["kill_switch"] == "off"
+    assert lab.transport.ha.states["input_boolean.thermabot_enabled"]["state"] == mirror
+    assert_page_healthy(page, srv)
 
 
 @pytest.mark.brd("FR-PRS-1")

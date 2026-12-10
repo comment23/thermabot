@@ -14,12 +14,14 @@ over convenience.
 |---|---|---|
 | Application | 0.7.0 | Room tools and simplified settings; distributed as a prerelease, not stable/live acceptance |
 | Stable | v0.6.7 | Historical release retained in the private archive; its history is not copied here |
-| Add-on prerelease | [0.7.0-rc.1](CHANGELOG.md#070-rc1---2026-11-26-prerelease) | Images publish after CI; stable release remains blocked on the live soak and Owner review |
+| Add-on prerelease | [0.7.0-rc.2](CHANGELOG.md#070-rc2---2026-12-10-prerelease) | Stop notifications; images publish from main after CI; live acceptance remains pending |
 | GitHub prerelease | [v0.7.0-rc.1](https://github.com/comment23/thermabot/releases/tag/v0.7.0-rc.1) | Versioned prerelease; see [release notes](CHANGELOG.md#070-rc1---2026-11-26-prerelease) and [scoped UAT evidence](docs/uat-0.7.0.md) |
 
 Wait for successful `addon-publish` and anonymous image-resolution checks before installing
 the catalog update. This source uses application `0.7.0` and add-on prerelease
-`0.7.0-rc.1`. Updating does not enable Control or certify the pending live acceptance.
+`0.7.0-rc.2`. The latest GitHub prerelease remains `v0.7.0-rc.1`; this add-on update
+does not create a version tag or GitHub release. Updating does not enable Control or
+certify the pending live acceptance.
 
 For privacy, this repository starts with one history-free source snapshot. Earlier private
 release tags, GitHub discussions, and CI artifacts remain in the private archive and are not
@@ -66,6 +68,8 @@ contributing.
 - Owner-only configuration export/import with validation and a verified pre-import backup.
 - Owner-only SQLite backup download, recovery status, and offline restore guidance.
 - HA outage visibility, stale-reading rejection, and an optional heartbeat-loss safety package.
+- Optional HA-routed Active-control stop alerts, with persistent/phone notifications;
+  see [notification setup and verification](docs/setup.md#home-assistant-stop-notifications).
 - Daily read-only SHADOW report and per-minute state diagnostics for release-soak review.
 - Read-only Home Assistant sun/location context, room-floor labels, and optional mapped
   exterior-door/garage SHADOW assessment.
@@ -84,7 +88,7 @@ The Docker image sets `TZ=America/New_York`. Leave `TZ` unset (the add-on does, 
 timezone option is filled in) to follow Home Assistant. UTC-based reports and API
 timestamps remain in UTC.
 
-Live fan, blind, heater, solar-aware, floor/room, and external-door control, push notifications,
+Live fan, blind, heater, solar-aware, floor/room, and external-door control, standalone push delivery,
 and full PWA/offline behavior remain roadmap work. See the
 [v0.6.8 plan](docs/v0.6.8-plan.md); listed ideas do not imply support or automatic actuation.
 
@@ -103,6 +107,9 @@ token is not required for the same Home Assistant instance.
 3. Start the add-on and open thermabot from the Home Assistant sidebar using ingress.
 4. Complete the in-app setup wizard. Keep the bot disabled and in SHADOW while reviewing its
    behavior.
+5. To receive Active-control stop alerts, complete the
+   [Home Assistant notification setup and commissioning checklist](docs/setup.md#home-assistant-stop-notifications).
+   Notifications are optional and are not installed merely by starting the add-on.
 
 The add-on supports **amd64** and **aarch64**. Home Assistant pulls a prebuilt image
 (`ghcr.io/comment23/thermabot-addon-amd64` or `ghcr.io/comment23/thermabot-addon-aarch64`,

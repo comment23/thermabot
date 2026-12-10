@@ -5,6 +5,30 @@ stable releases and do not satisfy any documented live-soak or owner-review gate
 notes are retained here, but historical source tags and release assets are not copied from the
 private development repository.
 
+## 0.7.0-rc.2 - 2026-12-10 (prerelease)
+
+Application version `0.7.0`; add-on and Compose version `0.7.0-rc.2`. Images publish
+from `main` after CI; wait for successful native amd64/aarch64 publication and anonymous
+image resolution before updating. This update does not create a GitHub release/tag,
+enable Control, or satisfy the pending live SHADOW soak and Owner-review gates.
+
+- Send an alert when Active control stops or returns to Watch, including failed Stop
+  handoffs, HA enable-mirror disable and Active-to-Watch restart. Include stop warnings;
+  do not alert for Watch Stop, Active-base degradation or overrides.
+- Save stop alerts and delivery results in the existing local alerts table. Deliver
+  asynchronously with the existing webhook retries, deduplicate observed transitions,
+  and resume interrupted pending deliveries after restart without delaying Stop.
+- Add a local-only HA notification automation example for persistent and optional phone
+  notifications, with setup, commissioning and troubleshooting instructions. Configuration
+  is required; this is not an independent crash detector or proof of phone delivery.
+- Report a failed Test alert explicitly rather than claiming success. Extend the mocked
+  lifecycle regressions and SHADOW-only customer journeys; real HA/mobile delivery remains
+  an external commissioning check, not an automated acceptance claim.
+- Refresh Alpine base packages during add-on builds and raise the development-only
+  `filelock` security floor to `4.3.0`, resolving newly disclosed dependency/image findings
+  without suppressing the required publication scans. Replace the base image's exact
+  OpenSSL library pins with a `3.5.10-r0` security floor.
+
 ## 0.7.0-rc.1 - 2026-11-26 (prerelease)
 
 Application version `0.7.0`; add-on and Compose version `0.7.0-rc.1`. This is a prerelease,

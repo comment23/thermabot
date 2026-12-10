@@ -78,6 +78,10 @@ async def _noop_async(*_: object) -> None:
     return None
 
 
+async def _unconfigured_alert(_: str) -> str:
+    return "failed:alert delivery is not configured"
+
+
 class HARead(Protocol):
     """The setup wizard's view of HA: reads only, no service call is reachable."""
 
@@ -108,7 +112,8 @@ class Ctx:
     set_mirror: Callable[[bool], Awaitable[None]] = _noop_async
     replan: Callable[[], None] = lambda: None
     refit: Callable[[], Awaitable[object]] = _noop_async
-    send_alert: Callable[[str], Awaitable[object]] = _noop_async
+    send_alert: Callable[[str], Awaitable[str]] = _unconfigured_alert
+    control_state_changed: Callable[[], None] = lambda: None
     savings: Callable[[], SavingsOut] = SavingsOut
     kill_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     stop_unpersisted: bool = False
@@ -765,7 +770,10 @@ async def logout(request: Request, c: CtxD) -> JSONResponse:
 async def kill(body: KillIn, request: Request, c: CtxD, p: KillOff) -> KillOut:
     """Stop always disables the bot, even when the optional Active handoff fails."""
     async with c.kill_lock:
-        return await asyncio.wait_for(_kill(body, request, c, p), KILL_BUDGET_S)
+        try:
+            return await asyncio.wait_for(_kill(body, request, c, p), KILL_BUDGET_S)
+        finally:
+            c.control_state_changed()
 
 
 async def _kill(body: KillIn, request: Request, c: Ctx, p: Principal) -> KillOut:
@@ -1521,8 +1529,13 @@ async def fan_experiment(body: FanExpIn, request: Request, c: CtxD, p: ViewModel
 
 @router.post("/api/alerts/test", response_model=OkOut)
 async def alerts_test(request: Request, c: CtxD, p: ViewModel) -> OkOut:
-    await c.send_alert("thermabot test alert")
-    c.audit(p, "alert_test", request)
+    result = await c.send_alert("thermabot test alert")
+    c.audit(p, "alert_test", request, delivery=result)
+    if result != "ok":
+        log.warning("test alert not delivered: %s", result)
+        raise HTTPException(
+            502, "Test alert was not delivered. Check the alert webhook settings and logs."
+        )
     return OkOut()
 
 

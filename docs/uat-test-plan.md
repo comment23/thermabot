@@ -2,11 +2,15 @@
 
 ## Target and purpose
 
-Plan version 3, updated 2026-11-26 for application **0.7.0** and add-on candidate
-**0.7.0-rc.1**. Current execution target is the unpublished working candidate, including
-room research tools, room UI and Simple preferences. Record HEAD, dirty-source identity
+Plan version 4, updated 2026-12-10 for application **0.7.0** and add-on candidate
+**0.7.0-rc.2**. Current execution target is the unpublished working candidate, including
+HA-routed stop notifications, room research tools, room UI and Simple preferences.
+Record HEAD, dirty-source identity
 and application-source SHA-256 before/after; a HEAD commit alone does not identify
 uncommitted code. This run does not certify an existing tag or published image.
+The notification candidate also refreshes Alpine base packages and the development-only
+cache-lock security floor, and replaces the base's exact OpenSSL pins with a patched
+library floor; native image startup/scans remain required publication checks.
 
 Historical version-1 target (retain previous evidence under that identity):
 
@@ -219,6 +223,14 @@ when a prerequisite failed or only policy-level regression evidence exists.
 | UAT-71 | P1 | Record improvement, reload/restart; compare qualifying windows; change settings | Experiment persists in migration 005; sparse comparisons stay unavailable; completed comparisons retained; confounding settings change disclosed | I, B, U |
 | UAT-72 | P0 | Member changes room query/crafts room or Simple API mutation | Assigned-room scope and Owner/Admin mutation boundaries enforced by server, not only hidden buttons | I, R, U |
 | UAT-73 | P0 | Reconcile program changes with playbook, evidence and shipping checklist | Updated, current-candidate UAT is included in QA before any GitHub shipping; no stale or partial evidence reported as complete acceptance | A, U |
+
+### HA stop notifications
+
+| ID | Priority | Customer action / injection | Expected result | Evidence |
+| --- | --- | --- | --- | --- |
+| UAT-74 | P1 | Synthetic Active Stop, HA mirror disable, return to Watch/restart; slow or interrupted notification delivery | One queued `control_stopped` alert per observed stop, warnings retained, Stop never waits for delivery, pending alerts survive restart; no alert for Watch Stop, Active-base degradation or override | L, H |
+| UAT-75 | P1 | While stopped, Model > Send test alert against the isolated mocked notification transport; Watch/Stop journey | Test envelope accepted, success toast, run mode/mirror unchanged, zero climate traffic and no false Watch-stop alert; failed deliveries report an error | U, H |
+| UAT-76 | P1 | Configure the HA notification webhook on an authorized isolated HA instance; use Model > Send test alert while stopped | HA persistent notification and configured phone/group receive the message; inspect automation trace, no thermostat service call | H, X |
 
 ## Execution protocol
 
