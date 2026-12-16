@@ -5,6 +5,27 @@ stable releases and do not satisfy any documented live-soak or owner-review gate
 notes are retained here, but historical source tags and release assets are not copied from the
 private development repository.
 
+## 0.7.0-rc.3 - 2026-12-15 (prerelease)
+
+Application version `0.7.0`; add-on and Compose version `0.7.0-rc.3`. Images publish
+from `main` after CI; wait for successful native amd64/aarch64 publication and anonymous
+image resolution before updating. This update does not create a GitHub release/tag or
+satisfy the pending live SHADOW soak and Owner-review gates.
+
+- Preserve the selected operating mode across Thermabot restarts and Home Assistant
+  outages/reboots. Previously approved Active resumes only after fresh thermostat reads,
+  an enabled HA mirror and the normal safety guards; Watch retains its evidence start
+  and stopped installations remain stopped. No missed commands are queued for replay.
+- Preserve the last enable-helper state in the optional HA package instead of resetting
+  it off on reboot. Existing installations must remove `initial: false` from that
+  helper's YAML to opt into HA restart continuity. Never force it on or override a
+  manual/watchdog disable.
+- Keep unfinished or failed Stops write-blocked across restart. Retain the durable
+  handoff warning until the disabled state is saved, and require retrying Stop.
+- Add mocked restart/outage/Stop regressions and a Watch outage/recovery customer journey.
+  Normal Active restarts no longer emit a stop alert. Real HA reboot, physical HVAC,
+  mobile delivery and live-soak acceptance remain external, unverified gates.
+
 ## 0.7.0-rc.2 - 2026-12-10 (prerelease)
 
 Application version `0.7.0`; add-on and Compose version `0.7.0-rc.2`. Images publish

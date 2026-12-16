@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 from tests.integration.test_api import login, make
 from thermabot import __version__
@@ -145,4 +146,6 @@ def test_ha_package_and_version_on_login(tmp_path: Path) -> None:
     assert package.status_code == 200
     assert "input_boolean.turn_off" in package.text
     assert "climate.set_" not in package.text
-    assert "initial: false" in package.text and "CHANGE_ME_" in package.text
+    helpers = yaml.safe_load(package.text)["input_boolean"]
+    assert "initial" not in helpers["thermabot_enabled"]
+    assert "CHANGE_ME_" in package.text

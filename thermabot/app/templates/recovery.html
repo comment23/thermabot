@@ -40,7 +40,10 @@
 <section class="card"><h3>Home Assistant survivability</h3>
   <p id="recovery-health" role="status" data-testid="recovery-health">Loading connection status...</p>
   <p>If Home Assistant cannot be read, Thermabot clears stale readings, pauses writes and
-    reconnects on the next tick. Your thermostat keeps its last settings; its own schedules
+    reconnects on the next tick. HA and Thermabot restarts preserve the saved operating mode.
+    Active resumes only with fresh thermostat data, the enable mirror on and all safety
+    guards satisfied. Stops and safety-net disables are never overridden.
+    Your thermostat keeps its last settings; its own schedules
     and hardware protection must remain the final safety layer. A restart is not a safety restore.</p>
   <p>The optional HA package detects missing Thermabot heartbeats after 15 minutes,
     disables the enable mirror and creates an HA notification. It never writes climate settings.

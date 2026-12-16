@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sqlite3
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 import httpx
 import pytest
@@ -72,32 +72,27 @@ def test_app_starts_kill_off_heartbeat_no_climate_calls(tmp_path: Path) -> None:
 
 @pytest.mark.brd("FR-MODE-2")
 @pytest.mark.parametrize(
-    ("kill", "mode", "expected_mode"),
-    [("on", "active", "shadow"), ("on", "shadow", "shadow"), ("off", "active", "active")],
+    ("kill", "mode"),
+    [("on", "active"), ("on", "shadow"), ("off", "active"), ("off", "shadow")],
 )
-def test_restart_never_resumes_control(
-    tmp_path: Path, kill: str, mode: str, expected_mode: str
+def test_restart_preserves_operating_state(
+    tmp_path: Path, kill: Literal["on", "off"], mode: Literal["shadow", "active"]
 ) -> None:
     data = tmp_path / "data"
     seed_house(data)
     conn = db.open_db(data / "thermabot.db", now=NOW)
-    db.write_bot_state(
-        conn,
-        Persisted.model_validate(
-            {
-                "kill_switch": kill,
-                "run_mode": mode,
-                "shadow_started_at": NOW - timedelta(days=8),
-            }
-        ),
-        by="test",
-        now=NOW,
+    saved = Persisted(
+        kill_switch=kill,
+        run_mode=mode,
+        shadow_started_at=NOW - timedelta(days=8) if mode == "shadow" else None,
     )
+    db.write_bot_state(conn, saved, by="test", now=NOW)
     conn.close()
     ha = MockHA()
     ha.states["input_boolean.thermabot_enabled"]["state"] = "on"
     ha.states[TSTAT]["state"] = "off"
     ha.states[TSTAT]["attributes"]["current_temperature"] = 50
+    ha.states[TSTAT]["last_reported"] = NOW.isoformat()
     alerts: list[dict[str, object]] = []
 
     def notify(req: httpx.Request) -> httpx.Response:
@@ -111,66 +106,78 @@ def test_restart_never_resumes_control(
         clock=lambda: NOW,
         ha_transport=httpx.ASGITransport(app=ha.app),
         notify_transport=httpx.MockTransport(notify),
+        nws_transport=httpx.MockTransport(lambda _: httpx.Response(503)),
+        open_meteo_transport=httpx.MockTransport(lambda _: httpx.Response(503)),
     )
     with TestClient(app):
-        state = db.read_bot_state(app.state.runtime.conn)
-        assert state is not None
-        assert state.kill_switch == kill and state.run_mode == expected_mode
-        notice = db.read_kv(app.state.runtime.conn, "restart_shadow_notice")
-        if kill == "on" and mode == "active":
-            assert notice and "Watch" in notice
-            assert state.shadow_started_at == NOW
-        else:
-            assert notice is None
-            assert state.shadow_started_at == NOW - timedelta(days=8)
+        rt = app.state.runtime
         deadline = time.monotonic() + 20
-        while app.state.runtime.ctx.last_tick is None and time.monotonic() < deadline:
+        while (
+            rt.conn.execute("SELECT COUNT(*) FROM samples").fetchone()[0] == 0
+            and time.monotonic() < deadline
+        ):
             time.sleep(0.05)
-        assert app.state.runtime.ctx.last_tick is not None
-        assert not [call for call in ha.calls if call["domain"] == "climate"]
-    assert len(alerts) == (1 if kill == "on" and mode == "active" else 0)
-    if alerts:
-        assert alerts[0]["key"] == "control_stopped" and "SHADOW" in str(alerts[0]["text"])
+        assert rt.conn.execute("SELECT COUNT(*) FROM samples").fetchone()[0] > 0
+        assert db.read_bot_state(rt.conn) == saved
+        assert db.read_kv(rt.conn, "restart_shadow_notice") is None
+        calls = [call for call in ha.calls if call["domain"] == "climate"]
+        assert bool(calls) == (kill == "on" and mode == "active")
+    assert alerts == []
 
 
 @pytest.mark.brd("FR-MODE-2")
-def test_restart_downgrade_and_notice_are_atomic(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.brd("FR-KILL-1")
+@pytest.mark.parametrize(
+    "blocker", ["stop_pending", "corrupt_warning", "mirror_off", "thermostat_unavailable", "setup"]
+)
+async def test_restart_keeps_writes_blocked_until_safe(tmp_path: Path, blocker: str) -> None:
     data = tmp_path / "data"
-    seed_house(data)
+    data.mkdir()
+    if blocker != "setup":
+        seed_house(data)
     conn = db.open_db(data / "thermabot.db", now=NOW)
     db.write_bot_state(
         conn,
-        Persisted(kill_switch="on", run_mode="active", shadow_started_at=NOW - timedelta(days=8)),
+        Persisted(kill_switch="on", run_mode="active"),
         by="test",
         now=NOW,
     )
+    if blocker in ("stop_pending", "corrupt_warning"):
+        db.write_kv(conn, "stop_handoff_warning", "Comfort handoff is in progress.", now=NOW)
+        if blocker == "corrupt_warning":
+            conn.execute("UPDATE bot_kv SET checksum='tampered' WHERE key='stop_handoff_warning'")
     conn.close()
-    app = create_app(
+    ha = MockHA()
+    ha.states["input_boolean.thermabot_enabled"]["state"] = (
+        "off" if blocker == "mirror_off" else "on"
+    )
+    ha.states[TSTAT]["state"] = "unavailable" if blocker == "thermostat_unavailable" else "off"
+    ha.states[TSTAT]["attributes"]["current_temperature"] = 50
+    ha.states[TSTAT]["last_reported"] = NOW.isoformat()
+    paths: list[str] = []
+    inner = httpx.ASGITransport(app=ha.app)
+
+    async def record(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return await inner.handle_async_request(request)
+
+    rt = build(
         load_env(env(tmp_path)),
         clock=lambda: NOW,
-        ha_transport=httpx.ASGITransport(app=MockHA().app),
+        ha_transport=httpx.MockTransport(record),
     )
-    original = db.write_kv
-
-    def fail_notice(
-        conn: sqlite3.Connection, key: str, value: str, now: datetime | None = None
-    ) -> None:
-        if key == "restart_shadow_notice":
-            raise sqlite3.OperationalError("simulated notice failure")
-        original(conn, key, value, now)
-
-    monkeypatch.setattr(db, "write_kv", fail_notice)
     try:
-        with pytest.raises(sqlite3.OperationalError, match="simulated notice failure"):
-            with TestClient(app):
-                pass
-        state = db.read_bot_state(app.state.runtime.conn)
+        assert not rt.ctx.eff().plan_writes and not rt.ctx.eff().restore_writes
+        await rt.tick(NOW)
+        assert not rt.ctx.eff().plan_writes and not rt.ctx.eff().restore_writes
+        assert rt.ctx.stop_unpersisted == (blocker in ("stop_pending", "corrupt_warning"))
+        state = db.read_bot_state(rt.conn)
         assert state is not None and state.run_mode == "active"
-        assert db.read_kv(app.state.runtime.conn, "restart_shadow_notice") is None
+        assert not [call for call in ha.calls if call["domain"] == "climate"]
+        if blocker == "setup":
+            assert not [path for path in paths if "climate." in path]
     finally:
-        app.state.runtime.conn.close()
+        await rt.aclose()
 
 
 @pytest.mark.brd("FR-ALR-2")

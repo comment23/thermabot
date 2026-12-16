@@ -538,6 +538,17 @@ async def test_failed_stop_persistence_blocks_writes_until_stop_is_retried(
                 await acknowledge_notice(NoticeIn(kind="stop_handoff"), request, rt.ctx, owner)
             assert unacknowledged.value.status_code == 409
 
+        await rt.aclose()
+        rt = build(
+            load_env(env(tmp_path)),
+            clock=lambda: NOW,
+            ha_transport=httpx.ASGITransport(app=ha.app),
+        )
+        rt.ctx.kill_restore = handoff
+        assert rt.ctx.stop_unpersisted
+        await rt.tick(NOW)
+        assert rt.ctx.eff().state == "DISABLED"
+        assert climate_calls(ha) == []
         stopped = await kill(KillIn(enabled=False), request, rt.ctx, owner)
         assert stopped.kill_switch == "off"
         assert handoffs == [1]

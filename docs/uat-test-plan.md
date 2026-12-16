@@ -2,9 +2,10 @@
 
 ## Target and purpose
 
-Plan version 4, updated 2026-12-10 for application **0.7.0** and add-on candidate
-**0.7.0-rc.2**. Current execution target is the unpublished working candidate, including
-HA-routed stop notifications, room research tools, room UI and Simple preferences.
+Plan version 5, updated 2026-12-15 for application **0.7.0** and add-on candidate
+**0.7.0-rc.3**. Current execution target is the unpublished working candidate, including
+saved-mode restart/HA recovery, HA-routed stop notifications, room research tools, room UI
+and Simple preferences.
 Record HEAD, dirty-source identity
 and application-source SHA-256 before/after; a HEAD commit alone does not identify
 uncommitted code. This run does not certify an existing tag or published image.
@@ -167,7 +168,7 @@ when a prerequisite failed or only policy-level regression evidence exists.
 | UAT-30 | P0 | Start Watching, apply healthy tick, Stop, reload | Correct state/mirror; Stop persists; zero thermostat writes throughout customer session | L, K, U |
 | UAT-31 | P0 | Complete Owner review/typed confirmation while readiness is blocked; refresh | Acknowledgements usable; blockers explicit; Control still unavailable; review not discarded | L |
 | UAT-32 | P0 | Inspect rc.11 one-start Watch exception, reason length, reload and non-Watch blockers | Only evidence gate waivable; no standing bypass/history rewrite; all other checks mandatory | L, K |
-| UAT-33 | P0 | Synthetic interrupted Watch/update/restart/Active-restart policy fixtures | Continuity preserved only when valid; restart-to-Shadow and fresh review enforced | L, B |
+| UAT-33 | P0 | Synthetic Watch/Active/Stop restart, HA reboot/recovery and interrupted Stop fixtures | Saved mode and Watch start survive; Active resumes only with fresh data, mirror on and guards satisfied; unfinished Stops remain blocked; fresh installs stay stopped/Shadow | L, B, T, K |
 | UAT-34 | P0 | Synthetic failed Stop persistence/handoff/network response; observe other sessions | Fail closed, visible warning, blocked start/write path, guarded retry; no false success | L, K, B |
 | UAT-35 | P1 | Request target override in Watch, run actual tick, reload, cancel | Request status reports blocked in Shadow; no thermostat write; cancellation returns to Watch | O, U |
 | UAT-36 | P0 | Synthetic expired request, retries, device limits and manual wall-panel change | At-most-once/three-minute semantics; limits and manual override precedence preserved | O, K |
@@ -189,7 +190,7 @@ when a prerequisite failed or only policy-level regression evidence exists.
 | UAT-47 | P0 | Download manual backup; inspect isolated copy; nightly retention | SQLite integrity and expected contents pass; manual/pre-import copies not pruned | B, U |
 | UAT-48 | P0 | Restore a generic backup offline into a new empty lab directory | Exact documented drill, preserved data, no live replacement route or auto-enable | B, X |
 | UAT-49 | P1 | Health startup grace, heartbeat, Shadow CLI, alerts/summary delivery failures | Accurate schema/status, no silent success; report `--assert-no-sent` rejects sent evidence | H, L |
-| UAT-50 | P0 | Real optional watchdog/heartbeat-loss and HA outage drill | Independent approved safety net verified; no climate writes or automatic resume | X |
+| UAT-50 | P0 | Real optional watchdog/heartbeat-loss and HA outage drill | Independent approved safety net verified; no climate writes during outage and no automatic override of a safety-net-disabled mirror | X |
 
 ### Usability, packaging and final gates
 
@@ -228,7 +229,7 @@ when a prerequisite failed or only policy-level regression evidence exists.
 
 | ID | Priority | Customer action / injection | Expected result | Evidence |
 | --- | --- | --- | --- | --- |
-| UAT-74 | P1 | Synthetic Active Stop, HA mirror disable, return to Watch/restart; slow or interrupted notification delivery | One queued `control_stopped` alert per observed stop, warnings retained, Stop never waits for delivery, pending alerts survive restart; no alert for Watch Stop, Active-base degradation or override | L, H |
+| UAT-74 | P1 | Synthetic Active Stop, HA mirror disable, deliberate return to Watch and saved-mode restart; slow or interrupted notification delivery | One queued `control_stopped` alert per observed stop, warnings retained, Stop never waits for delivery, pending alerts survive restart; no alert for a normal Active restart, Watch Stop, Active-base degradation or override | L, H |
 | UAT-75 | P1 | While stopped, Model > Send test alert against the isolated mocked notification transport; Watch/Stop journey | Test envelope accepted, success toast, run mode/mirror unchanged, zero climate traffic and no false Watch-stop alert; failed deliveries report an error | U, H |
 | UAT-76 | P1 | Configure the HA notification webhook on an authorized isolated HA instance; use Model > Send test alert while stopped | HA persistent notification and configured phone/group receive the message; inspect automation trace, no thermostat service call | H, X |
 

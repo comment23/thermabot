@@ -95,8 +95,8 @@ or database import is offered.
 | Stale room | Study last reported two hours ago; temperature is hidden, marked stale |
 | Missing room | Unavailable study does not reuse its previous temperature |
 | Away | Trackers report away; real presence grace periods apply, without time acceleration |
-| HA outage | Disconnection is visible, live snapshot clears, no thermostat command is sent |
-| Healthy after fault | Home refreshes automatically and current readings return |
+| HA outage | Disconnection is visible, live snapshot clears, saved Watch/Stop state is retained, no thermostat command is sent |
+| Healthy after fault | Home refreshes automatically, current readings return and the saved Watch/Stop state remains |
 | Room evidence (stopped only) | Three simulated minutes at 73 F, paired 65% RH and a dedicated meter increasing 10.0 -> 10.2 kWh; measured table/chart and scope labels agree |
 
 Devices report on every normal 60-second tick. **Apply scenario and sample now** runs an
@@ -150,7 +150,11 @@ The suite checks customer actions end to end:
 
 Stop notifications have separate mocked lifecycle regressions in
 [`test_main.py`](../tests/integration/test_main.py): synthetic Active stops, HA mirror
-disable, restart-to-Watch, deduplication, delayed delivery and interrupted-delivery replay.
+disable, deliberate return to Watch, deduplication, delayed delivery and interrupted-delivery
+replay. Mocked restart/outage cases also verify saved Active continuity without a new stop
+alert, and that unfinished Stops, missing thermostat configuration and disabled mirrors
+still block writes. The downloadable HA package restores the enable helper's last state
+instead of resetting it off on each HA reboot.
 The customer lab remains SHADOW-only; do not enable Control to test a notification.
 For an authorized HA integration check, install the
 [notification automation](../deploy/ha/thermabot_notifications.yaml), configure its

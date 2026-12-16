@@ -102,9 +102,9 @@ Home Assistant health, sensors, device capabilities, the stop band, preliminary 
 configuration, and a current plan. Configuration is not proof that the HA safety net works.
 Control requires the Owner's review of the history and independent safety net, plus the typed
 word `ACTIVE`. The [setup guide](setup.md#watch-control-and-stop) documents the evidence
-thresholds and restart behavior. Failed handoffs and Active-to-Watch restarts produce
-persistent notices. Limits on this page remain tighten-only; saving shows a diff and asks
-for `SAVE`.
+thresholds and restart behavior. Restarts preserve the saved mode; failed or interrupted
+Stops keep persistent warnings and cannot resume control. Limits remain tighten-only;
+saving shows a diff and asks for `SAVE`.
 
 ## Floors, rooms and equipment
 
