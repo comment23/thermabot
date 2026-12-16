@@ -160,6 +160,12 @@ def test_customer_starts_watch_and_stops_without_writes(page: Page, srv: Srv, la
     apply_scenario(page, srv, "healthy")
     assert lab.evidence()["kill_switch"] == "on"
     assert lab.transport.ha.states["input_boolean.thermabot_enabled"]["state"] == "on"
+    outage = apply_scenario(page, srv, "ha-outage")
+    assert outage["kill_switch"] == "on" and outage["run_mode"] == "shadow"
+    expect(page.locator("[data-testid=state-badge]")).to_have_attribute("data-state", "DEGRADED")
+    recovered = apply_scenario(page, srv, "healthy")
+    assert recovered["kill_switch"] == "on" and recovered["run_mode"] == "shadow"
+    expect(page.locator("[data-testid=state-badge]")).to_have_attribute("data-state", "SHADOW")
     page.locator("[data-watch-action]").click()
     page.click("[data-testid=kill-off]")
     expect(page.locator("[data-testid=state-badge]")).to_have_attribute("data-state", "DISABLED")

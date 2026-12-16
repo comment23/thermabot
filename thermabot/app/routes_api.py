@@ -907,8 +907,6 @@ async def _kill(body: KillIn, request: Request, c: Ctx, p: Principal) -> KillOut
                         _append_warning(previous_warning, warning),
                         now=now,
                     )
-                elif handoff_pending:
-                    db.write_kv(c.conn, STOP_WARNING_KEY, previous_warning or "", now=now)
             finally:
                 try:
                     db.write_bot_state(c.conn, new, by=p.username, now=now)
@@ -935,6 +933,9 @@ async def _kill(body: KillIn, request: Request, c: Ctx, p: Principal) -> KillOut
                     raise HTTPException(503, STOP_SAVE_WARNING) from exc
                 else:
                     c.stop_unpersisted = False
+                    # Keep the durable Stop intent until the disabled state is saved.
+                    if handoff_pending and restore != "failed":
+                        db.write_kv(c.conn, STOP_WARNING_KEY, previous_warning or "", now=now)
     if body.enabled:
         with c.conn:
             c.conn.execute("BEGIN")

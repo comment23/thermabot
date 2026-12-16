@@ -779,20 +779,25 @@ async def test_tick_static_thermostat_not_degraded(tmp_path: Path) -> None:
 
 
 @pytest.mark.brd("NFR-REL-2")
-async def test_ha_outage_clears_stale_state_and_recovers_without_writes(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("kill", "mode", "expected"),
+    [("on", "shadow", "SHADOW"), ("on", "active", "ACTIVE"), ("off", "active", "DISABLED")],
+)
+async def test_ha_outage_preserves_mode_and_recovers(
+    tmp_path: Path, kill: str, mode: str, expected: str
+) -> None:
     from unittest.mock import AsyncMock, patch
 
     from thermabot.core.statemachine import Persisted
 
     ha = MockHA()
     ha.states["input_boolean.thermabot_enabled"]["state"] = "on"
-    rt = rt_of(tmp_path, Clock(NOW), ha=ha)
-    db.write_bot_state(
-        rt.conn,
-        Persisted(kill_switch="on", run_mode="shadow", shadow_started_at=NOW),
-        by="test",
-        now=NOW,
+    clk = Clock(NOW)
+    rt = rt_of(tmp_path, clk, ha=ha)
+    saved = Persisted.model_validate(
+        {"kill_switch": kill, "run_mode": mode, "shadow_started_at": NOW}
     )
+    db.write_bot_state(rt.conn, saved, by="test", now=NOW)
     await rt.tick(NOW)
     assert rt.ctx.snapshot is not None
     with (
@@ -803,16 +808,32 @@ async def test_ha_outage_clears_stale_state_and_recovers_without_writes(tmp_path
             await rt.tick(NOW + timedelta(minutes=1))
         control.assert_not_awaited()
     assert rt.ctx.snapshot is None and rt.ctx.ha_health == "down"
-    assert rt.ctx.eff().state == "DEGRADED"
+    degraded = "DEGRADED" if kill == "on" else "DISABLED"
+    assert rt.ctx.eff().state == degraded
     assert not rt.ctx.eff().plan_writes and not rt.ctx.eff().restore_writes
     sample = rt.conn.execute(
         "SELECT snapshot_json FROM samples ORDER BY ts DESC LIMIT 1"
     ).fetchone()
     assert sample is not None
-    assert json.loads(sample[0])["_thermabot"] == {"state": "DEGRADED", "degraded_reason": "ha"}
-    await rt.tick(NOW + timedelta(minutes=2))
+    assert json.loads(sample[0])["_thermabot"] == {
+        "state": degraded,
+        "degraded_reason": "ha" if kill == "on" else None,
+    }
+    assert ha.calls == []
+    clk.t = NOW + timedelta(minutes=2)
+    ha.states[TSTAT]["last_reported"] = clk.t.isoformat()
+    rt.ctx.plan = Plan(
+        kind="fallback",
+        created_at=clk.t,
+        steps=[PlanStep(t=clk.t, hvac_mode="heat_cool", heat_sp=67, cool_sp=75)],
+    )
+    await rt.tick(clk.t)
     assert rt.ctx.ha_health == "ok" and rt.ctx.snapshot is not None
-    assert rt.ctx.eff().state == "SHADOW"
+    assert rt.ctx.eff().state == expected
+    assert db.read_bot_state(rt.conn) == saved
+    assert bool([call for call in ha.calls if call["domain"] == "climate"]) == (
+        kill == "on" and mode == "active"
+    )
     await rt.aclose()
 
 

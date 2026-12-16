@@ -944,6 +944,7 @@ def build(
         auth=auth,
         clock=clock,
         heartbeat_configured=bool(env.HEARTBEAT_WEBHOOK_URL),
+        live=sm.Live(tstat_unavailable=True, tstat_age_min=None),
     )
     ctx.settings = load_settings(ctx)
     migrate_env_sensors(ctx, env)  # v0.6.1, before anything binds the settings
@@ -998,6 +999,16 @@ def build(
         heartbeat=heartbeat,
     )
     state = db.read_bot_state(conn)
+    ctx.stop_unpersisted = bool(
+        state is not None
+        and state.kill_switch == "on"
+        and state.run_mode == "active"
+        and stop_warning_of(ctx)
+    )
+    if ctx.stop_unpersisted:
+        log.warning(
+            "unfinished Stop found on restart; thermostat writes paused until Stop is retried"
+        )
     rt.active_control = bool(
         state is not None and state.kill_switch == "on" and state.run_mode == "active"
     )
@@ -1027,22 +1038,6 @@ def create_app(env: Env | None = None, **kw: Any) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        state = db.read_bot_state(rt.conn)
-        if state is not None and state.kill_switch == "on" and state.run_mode == "active":
-            now = rt.clock()
-            with rt.conn:
-                rt.conn.execute("BEGIN")
-                shadow = sm.to_shadow(state).model_copy(update={"shadow_started_at": now})
-                db.write_bot_state(rt.conn, shadow, by="restart", now=now)
-                db.write_kv(
-                    rt.conn,
-                    routes_api.RESTART_NOTICE_KEY,
-                    "Restart paused Active control. Start or continue Watch; a new seven-day "
-                    "review and Owner approval are required before control resumes.",
-                    now=now,
-                )
-                db.audit(rt.conn, "system", "restart_to_shadow", {}, now=now)
-            log.warning("restart returned control to SHADOW; Owner approval is required")
         rt.control_state_changed()
         persist_effective_settings(rt.ctx)  # v0.1.11 first-start row (FR-CFG-1)
         rt.ctx.started_at = rt.clock()

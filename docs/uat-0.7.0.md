@@ -231,3 +231,66 @@ a dated human Owner decision; none can be inferred from local green tests.
 
 The maintenance gate is recorded in [CONTRIBUTING](../CONTRIBUTING.md#before-you-push),
 the PR checklist and the [current playbook](uat-test-plan.md).
+
+## Saved-mode recovery candidate QA (2026-12-15)
+
+Application **0.7.0**, add-on/Compose **0.7.0-rc.3**, based on public main
+`d02e76f014b58b608f9dca7c747aaa7ad7121b0a`. This is current-source, pre-push QA,
+not acceptance of an already-published image or a live HA/HVAC installation.
+The clean task worktree preserves the newer 0.7 room/preferences/notification features;
+unrelated work in the older development worktree is excluded.
+
+The tested 260-file application, add-on, deployment, scripts, tests and dependency scope
+had identical before/after SHA-256:
+`1baf43e3210a055ec81e41df2452a0e18ab7a1692807f2c1b151c8aa0f93b352`.
+Method: sorted tracked/unignored source names, each name plus NUL and its raw-byte SHA-256
+digest, accumulated with SHA-256. Markdown evidence is outside this source scope.
+Windows, Python 3.12.12, existing development environment; generic in-process HA/weather
+transports and isolated loopback browser contexts only. Vendor assets retained Git LF bytes.
+
+All commands exited **0**, with nonzero test collection and **no failures or skips**.
+`$evidence` below denotes the task-private output directory used for raw JUnit/screenshots:
+
+```powershell
+python -m pytest tests\unit -q --tb=short --cov=thermabot.core --cov-fail-under=90 `
+  --cov-report=term:skip-covered --junitxml="$evidence\rc3-unit.xml"
+# PASS: 611 collected/passed; unit-only core coverage 94.76%.
+
+python -m pytest tests\integration -q --tb=short `
+  --junitxml="$evidence\rc3-integration.xml"
+# PASS: 599 collected/passed.
+
+python -m pytest tests\e2e -q --tb=short --junitxml="$evidence\rc3-e2e.xml"
+# PASS: 177 collected/passed, including vendor/layout and recovery UI.
+
+python -m pytest tests\uat tests\integration\test_uat_lab.py -q --tb=short `
+  --junitxml="$evidence\rc3-uat.xml" --uat-artifacts="$evidence\rc3-uat"
+# PASS: 39 collected/passed; customer acceptance plus lab boundary checks.
+
+ruff check .
+ruff format --check .
+mypy --strict thermabot
+python scripts\check_addon_config.py
+git diff --check
+# PASS: 192 formatted Python files, 56 type-checked application files;
+# manifest resolves the new rc.3 amd64/aarch64 image names.
+```
+
+The 39-case run overlaps the integration suite's lab boundaries; counts are not summed as
+unique tests. The known Starlette TestClient/httpx deprecation warning remains non-fatal.
+An earlier targeted current-main run also passed 189 recovery/controller/safety cases.
+
+UAT-33/34/74 and the Watch/Stop journey now cover saved mode continuity, Active restart
+without a false stop alert, fresh-read/write barriers, missing thermostat configuration,
+disabled mirrors and unfinished Stop persistence across restart. Synthetic Active cases
+use only mocked controller/API transports; customer browser journeys remain stopped/SHADOW.
+The real Watch journey survives an HA outage, returns to Watch and stops without climate
+traffic. Existing older HA packages require the documented enable-helper YAML adjustment.
+
+**PASS for this executed simulated scope.** Native Docker startup/build/security scans
+and anonymous image checks are delegated to the existing protected GitHub CI before
+publication: local Docker's Linux engine is unavailable. Real HA reboot/Supervisor,
+physical thermostat/phone/browser behavior, independent watchdog drills, Linux VM,
+seven-day live SHADOW soak and human Owner review are **NOT RUN** by this candidate QA.
+No live installation, safety-net disable, stable release or physical actuation is authorized
+by these results.

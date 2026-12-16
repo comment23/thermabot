@@ -7,7 +7,7 @@
 input_boolean:
   thermabot_enabled:
     name: Thermabot enabled
-    initial: false
+    # Restore the last state on HA restart; a new helper defaults to off.
   thermabot_watchdog:
     name: Thermabot heartbeat safety net
 

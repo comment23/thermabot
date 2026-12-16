@@ -1,5 +1,19 @@
 # thermabot add-on changelog
 
+## 0.7.0-rc.3 - 2026-12-15 (prerelease)
+
+- Resume the saved Active, Watch or stopped mode after HA recovery and add-on restarts.
+  Fresh thermostat reads, the HA enable mirror and all normal guards remain mandatory;
+  explicit Stops and safety-net disables are never overridden.
+- Keep unfinished Stops blocked across restart and preserve Watch's evidence start time.
+  A normal Active restart no longer produces a stop notification.
+- Let the optional HA package restore its enable helper's last state after HA reboot.
+  Existing package installations need the YAML adjustment described in the setup guide.
+- Publish new `0.7.0-rc.3` amd64/aarch64 images after CI, without overwriting rc.2.
+  The application stays `0.7.0`. Fresh installs remain stopped/SHADOW; updating only
+  resumes Active where it was already approved and no recovery write barrier applies.
+  Stable release, live reboot/HVAC acceptance and Owner-review gates remain pending.
+
 ## 0.7.0-rc.2 - 2026-12-10 (prerelease)
 
 - Include Active-control stop/return-to-Watch alerts through the optional alert webhook,

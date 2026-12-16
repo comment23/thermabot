@@ -135,17 +135,34 @@ If the HA enable mirror cannot be confirmed off, the bot remains stopped locally
 the same persistent warning. Reload Safety & control after acknowledgement to refresh readiness.
 If Stop cannot be saved, thermostat writes are paused in the running process, the bot attempts
 to turn the HA mirror off, and an error asks you to check the thermostat and retry Stop. The
-warning cannot be acknowledged until Stop is saved; restarting does not resume Active control.
+warning cannot be acknowledged until Stop is saved; an unfinished Stop continues to block
+Active control after a restart.
 
 The legacy API's `restore: "leave"` option cannot bypass an Active handoff. A stopped bot
-stays stopped across restart; Watch resumes as Watch; Active returns to Watch and requires
-a new seven-day evidence window and Owner approval. A restart notice remains until
-acknowledged. Neither starting Watch nor restarting authorizes thermostat control.
+stays stopped across restart; Watch resumes as Watch, retaining its evidence start time;
+previously approved Active resumes as Active. Restarting does not grant new control approval
+or reset the Watch clock. A deliberate return from Active to Watch still requires a new
+evidence window and Owner approval before starting Control again.
+
+During an HA outage, Thermabot clears stale readings and pauses thermostat writes without
+changing the saved mode. It retries on its normal tick (normally every 60 seconds). After
+HA recovers or reboots, writes can resume only with fresh thermostat data, the HA enable
+mirror on, and all normal guards satisfied. It evaluates the current plan and readings,
+not a queue of missed thermostat commands. An explicit Stop, unfinished Stop, manual
+mirror disable, or heartbeat-loss safety-net disable is never overridden by recovery.
+
+HA's `input_boolean.thermabot_enabled` helper must restore its last state across HA restarts.
+The supplied helper reference and downloadable survivability package omit `initial` for
+that reason; a new helper still defaults to off. If you installed an older downloadable
+package, remove `initial: false` from this helper's YAML and validate/reload or restart HA
+as appropriate. Do not force `initial: true` or automate re-enabling a disabled helper:
+an off mirror remains a deliberate write barrier.
 
 ## Home Assistant stop notifications
 
 Thermabot sends an `alert` envelope with key `control_stopped` when Active control
-transitions to stopped/disabled or returns to Watch, including an Active-to-Watch restart.
+transitions to stopped/disabled or deliberately returns to Watch. A normal restart that
+preserves Active does not emit a stop alert.
 An Owner/Admin Stop is detected immediately after the stop attempt, even if its comfort
 handoff fails. An HA enable-mirror change is detected on the next tick (normally within
 60 seconds). The message includes any stop warning and asks you to check the thermostat.
