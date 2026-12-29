@@ -2,7 +2,7 @@
 {% block title %}Home{% endblock %}
 {% block content %}
 <div class="page-head"><div><h2>Home</h2>
-  <p class="meta">What the bot is doing, what it recommends next, and why.</p></div></div>
+  <p class="meta">Live conditions, the next recommendation, and the plan behind it.</p></div></div>
 {% if member %}
 <section class="card" data-testid="settings-summary"><h3>Comfort bands</h3>
   <p>Read only. Heat home {{ settings.bands.heat.home[0]|temp(units) }}–{{ settings.bands.heat.home[1]|temp(units) }}.</p>

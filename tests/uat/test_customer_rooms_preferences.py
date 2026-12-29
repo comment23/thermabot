@@ -477,8 +477,9 @@ def test_customer_fits_replayed_model_and_compares_read_only_tools(
     _open(page, "insights")
     for field, value in (("off_peak_rate", "0.1"), ("peak_rate", "0.1"), ("rated_power_kw", "3")):
         page.fill(f"[data-path='insights.{field}']", value)
-    page.get_by_test_id("settings-save").click()
-    expect(page.get_by_test_id("toast")).to_contain_text("Saved")
+    with page.expect_event("load"):
+        page.get_by_test_id("settings-save").click()
+        expect(page.get_by_test_id("toast")).to_contain_text("Saved")
     flat = lab.runtime.ctx.settings.model_dump()
     page.goto(srv.url + "/room?room=study&view=tools")
     expect(page.get_by_test_id("readiness-tariff")).to_have_attribute("data-ready", "false")
@@ -491,8 +492,9 @@ def test_customer_fits_replayed_model_and_compares_read_only_tools(
     page.goto(srv.url + "/settings/advanced")
     _open(page, "insights")
     page.fill("[data-path='insights.peak_rate']", "0.4")
-    page.get_by_test_id("settings-save").click()
-    expect(page.get_by_test_id("toast")).to_contain_text("Saved")
+    with page.expect_event("load"):
+        page.get_by_test_id("settings-save").click()
+        expect(page.get_by_test_id("toast")).to_contain_text("Saved")
     page.goto(srv.url + "/room?room=study&view=tools")
     for key in ("room", "thermostat", "forecast", "model", "tariff", "power"):
         expect(page.get_by_test_id(f"readiness-{key}")).to_have_attribute("data-ready", "true")

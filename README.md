@@ -14,13 +14,13 @@ over convenience.
 |---|---|---|
 | Application | 0.7.0 | Room tools and simplified settings; distributed as a prerelease, not stable/live acceptance |
 | Stable | v0.6.7 | Historical release retained in the private archive; its history is not copied here |
-| Add-on prerelease | [0.7.0-rc.4](CHANGELOG.md#070-rc4---2026-12-28-prerelease) | Cold-room protection and one-click Start control; images publish from main after CI; live acceptance remains pending |
-| GitHub prerelease | [v0.7.0-rc.1](https://github.com/comment23/thermabot/releases/tag/v0.7.0-rc.1) | Versioned prerelease; see [release notes](CHANGELOG.md#070-rc1---2026-11-26-prerelease) and [scoped UAT evidence](docs/uat-0.7.0.md) |
+| Add-on prerelease | [0.7.0-rc.5](CHANGELOG.md#070-rc5---2026-12-29-prerelease) | Field Console Home; images publish from main after CI; live acceptance remains pending |
+| GitHub prerelease | v0.7.0-rc.5 | Field Console candidate; see [release notes](CHANGELOG.md#070-rc5---2026-12-29-prerelease) |
 
 Wait for successful `addon-publish` and anonymous image-resolution checks before installing
 the catalog update. This source uses application `0.7.0` and add-on prerelease
-`0.7.0-rc.4`. The latest GitHub prerelease remains `v0.7.0-rc.1`; this add-on update
-does not create a version tag or GitHub release. Fresh installations remain stopped/SHADOW.
+`0.7.0-rc.5`. Check for the matching GitHub prerelease and published images before updating.
+Fresh installations remain stopped/SHADOW.
 Updating preserves previously approved Active control only after fresh HA reads and all
 safety checks; it does not certify the pending live acceptance.
 
@@ -124,7 +124,7 @@ only for `v*` tags. Compose does not use it.
 
 The public source snapshot is a prerelease, not a stable production release. The in-app
 version is the application version (`0.7.0`); this source targets the unpublished Home
-Assistant add-on candidate `0.7.0-rc.1`. See [first-run setup](docs/setup.md) for the wizard and
+Assistant add-on candidate `0.7.0-rc.5`. See [first-run setup](docs/setup.md) for the wizard and
 operating details.
 
 ### Docker Compose (fallback)

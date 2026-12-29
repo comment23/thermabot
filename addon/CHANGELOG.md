@@ -1,5 +1,12 @@
 # thermabot add-on changelog
 
+## 0.7.0-rc.5 - 2026-12-29 (prerelease)
+
+- Refresh Home with the Field Console layout and a graphite-and-mint dark theme.
+- Keep room freshness, Stop, safety states and Shadow's "not sent" indicator visible.
+- Wait for both add-on images to publish before updating. The live SHADOW soak and
+  Owner review remain pending.
+
 ## 0.7.0-rc.4 - 2026-12-28 (prerelease)
 
 - Cold-room protection: holds at least 74°F and circulates the fan while an occupied room is

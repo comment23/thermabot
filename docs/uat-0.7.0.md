@@ -322,3 +322,51 @@ UAT-31/32/36 cover one-click Start control, cold-room boost/release and wall-pan
 Real HA reboot, physical thermostat/fan behavior (including the Trane's own schedule), phone
 behavior, native image startup/scans (delegated to CI), live soak and Owner review are
 **NOT RUN**.
+
+## Field Console candidate QA (2026-12-29)
+
+Application **0.7.0**, add-on/Compose **0.7.0-rc.5**. The isolated candidate combines
+main `018079e0e9e31e9726cc601064f3614acfed0a9b` and UI branch
+`df7d9cdc53a73001c24614995d4c235ebefd8828`. The full UAT run used tree
+`dc07030220961368a3348f574f1acc8907dab068`; its retry used tree
+`1704980b7133f0607939c6197f74a9f6e3708163`, differing only in the acceptance-test
+reload synchronization. The 135 tracked application, add-on, deployment and dependency
+files have combined SHA-256
+`292c95b94f4b13f047f5b6e2f49fc56b263d7686b2700e00fffd164675ff1501`.
+
+Windows, Python 3.12.12, isolated browser contexts and mock HA/weather; no live HVAC:
+
+```powershell
+python -m ruff format --check .
+python -m ruff check .
+python -m mypy --strict thermabot
+python scripts\check_addon_config.py
+# PASS: format, lint, 57 typed source files, and rc.5 manifest.
+python -m pytest tests\unit tests\integration -q --tb=short
+# PASS: 1178 collected and passed.
+python -m pytest tests\unit -q --cov=thermabot.core --cov-fail-under=90 --tb=short
+# PASS: 617 collected and passed; core coverage 94.89%.
+python -m pytest tests\e2e -q --tb=short
+# PASS: 174 collected and passed.
+python -m pytest tests\uat tests\integration\test_uat_lab.py -q --tb=short
+# 40 collected: 39 passed, one failed with navigation interrupted by Settings reload.
+python -m pytest tests\uat\test_customer_rooms_preferences.py::test_customer_fits_replayed_model_and_compares_read_only_tools -q --tb=short
+# PASS: one collected and passed after synchronizing the test with the existing reload.
+python -m pytest tests\uat tests\integration\test_uat_lab.py -q --tb=short
+# PASS after the test fix: 40 collected and passed.
+python -m pip_audit --require-hashes -r requirements.lock
+python -m pip_audit --require-hashes -r requirements.runtime.lock
+# PASS: no known vulnerabilities in either lock.
+```
+
+An unmodified retry of that UAT case also failed with the same reload race. The
+phone/dark and desktop/light Watch journeys verify current conditions, Shadow's "not sent"
+label and no horizontal overflow; the phone case also verifies Home card order. All 31 final
+runtime snapshots remained SHADOW, with zero climate service calls and zero blocked climate
+requests. The amd64 candidate image built and started against an isolated mock Supervisor on
+an internal network; no host ports or live devices were used.
+
+Local image scans and gitleaks, native aarch64 build/scans, published-image resolution, real HA/Supervisor and ingress,
+physical devices, Linux VM, independent watchdog drills, seven-day live SHADOW soak and
+Owner review remain **NOT RUN**. This simulated candidate QA is not a stable-release or
+live-control authorization.

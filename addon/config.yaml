@@ -1,5 +1,5 @@
 name: thermabot
-version: "0.7.0-rc.4"
+version: "0.7.0-rc.5"
 slug: thermabot
 description: >-
   Comfort-focused HVAC control bot with cold-room protection. Set it up, preview its plan in
