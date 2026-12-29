@@ -32,16 +32,19 @@ def test_controls_and_recovery_fit_all_screens(page: Page, srv: Srv, width: int)
     expect(page.locator("[data-testid=recovery-health]")).to_contain_text("HA connection: ok")
 
 
-def test_mode_switch_keeps_active_soak_gate(page: Page, srv: Srv) -> None:
+def test_mode_switch_keeps_control_checks(page: Page, srv: Srv) -> None:
     login(page, srv, "alex")
     page.goto(f"{srv.url}/settings/safety")
-    expect(page.locator("[data-testid=kill-on-active]")).to_be_disabled()
+    expect(page.locator("[data-testid=readiness]")).to_have_attribute("data-ready", "no")
     status = page.evaluate(
         "async () => (await tb.api('POST', 'api/kill', {enabled: true, mode: 'active'})).status"
     )
     assert status == 409
+    page.click("[data-testid=kill-on-active]")
+    expect(page.locator("[data-testid=toast]")).to_contain_text("Control unavailable")
     assert srv.ctx.eff().state == "SHADOW"
-    srv.errors.clear()  # expected rejected 409 request is logged by Chromium
+    assert srv.ctx.mock_ha.calls == []  # type: ignore[attr-defined]
+    srv.errors.clear()  # expected rejected 409 requests are logged by Chromium
     page.click("[data-testid=kill-open]")
     page.click("[data-testid=kill-off]")
     page.click("[data-testid=kill-open]")  # Resume is one tap back to Shadow
@@ -51,29 +54,23 @@ def test_mode_switch_keeps_active_soak_gate(page: Page, srv: Srv) -> None:
 
 
 @pytest.mark.brd("FR-MODE-3")
-def test_owner_can_review_before_ready_without_bypassing_control_gate(page: Page, srv: Srv) -> None:
+def test_one_click_start_control_from_home(page: Page, srv: Srv) -> None:
+    from tests.integration.test_kill_api import NOW, ready_for_control
+
+    srv.ctx.clock = lambda: NOW
+    srv.ctx.last_tick = NOW
+    ready_for_control(srv.ctx)
     login(page, srv, "alex")
-    page.goto(f"{srv.url}/settings/safety")
-    expect(page.locator("[data-testid=readiness]")).to_have_attribute("data-ready", "no")
-    expect(page.locator("[data-testid=reviewed-shadow]")).to_be_enabled()
-    page.get_by_label(
-        "I reviewed the available Watch history, including degraded intervals and stale rooms."
-    ).check()
-    page.get_by_label(
-        "I independently verified the Home Assistant safety net and understand its limits."
-    ).check()
-    page.fill("[data-testid=active-word]", "ACTIVE")
-    expect(page.locator("[data-testid=kill-on-active]")).to_be_disabled()
-    expect(page.locator("[data-testid=control-blockers]")).to_contain_text(
-        "Seven-day Watch evidence"
-    )
-    assert srv.ctx.eff().state == "SHADOW"
-    assert srv.ctx.mock_ha.calls == []  # type: ignore[attr-defined]
+    button = page.locator("[data-testid=kill-on-active]")
+    button.click()
+    expect(page.locator("[data-testid=toast]")).to_contain_text("controlling")
+    expect(button).to_be_hidden()
+    assert srv.ctx.eff().state == "ACTIVE"
     assert_page_healthy(page, srv)
 
 
 @pytest.mark.brd("FR-MODE-3")
-def test_control_requires_review_in_the_browser(page: Page, srv: Srv) -> None:
+def test_refresh_readiness_rechecks_blockers(page: Page, srv: Srv) -> None:
     from tests.integration.test_kill_api import NOW, ready_for_control
 
     srv.ctx.clock = lambda: NOW
@@ -82,118 +79,15 @@ def test_control_requires_review_in_the_browser(page: Page, srv: Srv) -> None:
     login(page, srv, "alex")
     page.goto(f"{srv.url}/settings/safety")
     expect(page.locator("[data-testid=readiness]")).to_have_attribute("data-ready", "yes")
-    button = page.locator("[data-testid=kill-on-active]")
-    page.fill("[data-testid=active-word]", "ACTIVE")
-    expect(button).to_be_disabled()
-    page.check("[data-testid=reviewed-shadow]")
-    expect(button).to_be_disabled()
-    page.check("[data-testid=reviewed-safety-net]")
-    expect(button).to_be_enabled()
-    button.click()
-    expect(page.locator("[data-testid=toast]")).to_contain_text("controlling")
-    assert srv.ctx.eff().state == "ACTIVE"
-    assert_page_healthy(page, srv)
-
-
-@pytest.mark.brd("FR-MODE-3")
-def test_owner_can_waive_watch_once_but_not_other_checks(page: Page, srv: Srv) -> None:
-    from tests.integration.test_kill_api import NOW, ready_for_control
-
-    srv.ctx.clock = lambda: NOW
-    srv.ctx.last_tick = NOW
-    ready_for_control(srv.ctx)
-    srv.ctx.conn.execute("DELETE FROM samples")
-    login(page, srv, "alex")
-    page.goto(f"{srv.url}/settings/safety")
-    page.get_by_text("Use existing Watch history or test without waiting seven days").click()
-    page.check("[data-testid=reviewed-shadow]")
-    page.check("[data-testid=reviewed-safety-net]")
-    page.fill("[data-testid=active-word]", "ACTIVE")
-    button = page.locator("[data-testid=kill-on-active]")
-    expect(button).to_be_disabled()
-    expect(page.locator("[data-testid=watch-override-reason]")).to_be_disabled()
-    page.check("[data-testid=watch-override]")
-    page.fill("[data-testid=watch-override-reason]", " ")
-    expect(button).to_be_disabled()
-    page.fill(
-        "[data-testid=watch-override-reason]", "Reviewed existing history for update testing."
-    )
-    expect(button).to_be_enabled()
-    srv.ctx.heartbeat_configured = False
-    page.click("[data-readiness-refresh]")
-    expect(button).to_be_disabled()
-    srv.ctx.heartbeat_configured = True
-    page.click("[data-readiness-refresh]")
-    expect(button).to_be_enabled()
-    page.reload()
-    expect(page.locator("[data-testid=watch-override]")).not_to_be_checked()
-    expect(page.locator("[data-testid=watch-override-reason]")).to_have_value("")
-    expect(button).to_be_disabled()
-    page.get_by_text("Use existing Watch history or test without waiting seven days").click()
-    page.check("[data-testid=watch-override]")
-    page.fill(
-        "[data-testid=watch-override-reason]", "Reviewed existing history for update testing."
-    )
-    page.check("[data-testid=reviewed-shadow]")
-    page.check("[data-testid=reviewed-safety-net]")
-    page.fill("[data-testid=active-word]", "ACTIVE")
-    button.click()
-    expect(page.locator("[data-testid=toast]")).to_contain_text("controlling")
-    assert srv.ctx.eff().state == "ACTIVE"
-    assert (
-        srv.ctx.conn.execute("SELECT COUNT(*) FROM audit WHERE action='watch_override'").fetchone()[
-            0
-        ]
-        == 1
-    )
-    assert srv.ctx.mock_ha.calls == []  # type: ignore[attr-defined]
-    assert_page_healthy(page, srv)
-
-
-@pytest.mark.brd("FR-MODE-3")
-def test_refresh_readiness_preserves_review_and_rechecks_blockers(page: Page, srv: Srv) -> None:
-    from tests.integration.test_kill_api import NOW, ready_for_control
-
-    srv.ctx.clock = lambda: NOW
-    srv.ctx.last_tick = NOW
-    ready_for_control(srv.ctx)
-    login(page, srv, "alex")
-    page.goto(f"{srv.url}/settings/safety")
-    page.check("[data-testid=reviewed-shadow]")
-    page.check("[data-testid=reviewed-safety-net]")
-    page.fill("[data-testid=active-word]", "ACTIVE")
-    expect(page.locator("[data-testid=kill-on-active]")).to_be_enabled()
     srv.ctx.ha_health = "down"
     page.click("[data-readiness-refresh]")
     expect(page.locator("[data-testid=readiness]")).to_have_attribute("data-ready", "no")
-    expect(page.locator("[data-testid=kill-on-active]")).to_be_disabled()
-    expect(page.locator("[data-testid=reviewed-shadow]")).to_be_checked()
-    expect(page.locator("[data-testid=reviewed-safety-net]")).to_be_checked()
+    expect(page.locator("[data-readiness-next-step]")).to_contain_text("thermostat current")
     srv.ctx.ha_health = "ok"
     page.click("[data-readiness-refresh]")
-    expect(page.locator("[data-testid=kill-on-active]")).to_be_enabled()
+    expect(page.locator("[data-testid=readiness]")).to_have_attribute("data-ready", "yes")
     assert srv.ctx.eff().state == "SHADOW"
     assert srv.ctx.mock_ha.calls == []  # type: ignore[attr-defined]
-    assert_page_healthy(page, srv)
-
-
-@pytest.mark.brd("FR-MODE-3")
-def test_safety_page_explains_how_to_refresh_after_stop_warning(page: Page, srv: Srv) -> None:
-    from datetime import UTC, datetime
-
-    from thermabot.adapters import db
-
-    db.write_kv(
-        srv.ctx.conn, "stop_handoff_warning", "Check the thermostat.", now=datetime.now(UTC)
-    )
-    login(page, srv, "alex")
-    page.goto(f"{srv.url}/settings/safety")
-    check = page.locator('[data-check="stop_warning"]')
-    expect(check).to_have_attribute("data-ok", "no")
-    page.click('[data-notice="stop_handoff"]')
-    expect(page.locator("[data-testid=toast]")).to_contain_text("Reload this page")
-    page.reload()
-    expect(check).to_have_attribute("data-ok", "yes")
     assert_page_healthy(page, srv)
 
 

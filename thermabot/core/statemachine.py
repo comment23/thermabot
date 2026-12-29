@@ -9,7 +9,6 @@ from typing import Literal
 from pydantic import BaseModel
 
 State = Literal["DISABLED", "SHADOW", "ACTIVE", "OVERRIDE", "DEGRADED"]
-SHADOW_MIN_DAYS = 7  # owner decision 2026-10-05: 7-day soak (was 14)
 SHADOW_RESET_AFTER_H = 24
 HA_DOWN_S = 60
 TSTAT_MAX_AGE_MIN = 10
@@ -166,19 +165,8 @@ def turn_off(p: Persisted | None, now: datetime) -> Persisted:
     return p.model_copy(update={"kill_switch": "off", "disabled_since": now})
 
 
-def turn_on(
-    p: Persisted | None,
-    mode: Literal["shadow", "active"],
-    now: datetime,
-    *,
-    watch_override: bool = False,
-) -> Persisted:
-    """ACTIVE requires seven Watch days unless the Owner explicitly waives that gate.
-    A waiver requires a running Watch and never changes the recorded Watch start."""
-    if watch_override and (
-        mode != "active" or p is None or p.kill_switch != "on" or p.run_mode != "shadow"
-    ):
-        raise ValueError("A Watch exception requires a running Watch and an Active start.")
+def turn_on(p: Persisted | None, mode: Literal["shadow", "active"], now: datetime) -> Persisted:
+    """Turn the bot on in Watch or Control. The Watch clock restarts after a long stop."""
     started = p.shadow_started_at if p else None
     long_off = (
         p is None
@@ -189,10 +177,6 @@ def turn_on(
         long_off = False
     if started is None or (p is not None and p.kill_switch == "off" and long_off):
         started = now
-    if mode == "active":
-        days = 0.0 if started is None else (now - started).total_seconds() / 86400
-        if days < SHADOW_MIN_DAYS and not watch_override:
-            raise ValueError(f"ACTIVE needs {SHADOW_MIN_DAYS} d of SHADOW ({days:.1f} d so far)")
     return Persisted(
         kill_switch="on",
         run_mode=mode,

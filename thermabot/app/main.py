@@ -138,6 +138,7 @@ class Runtime:
     refit_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     last_catchup: datetime | None = None
     prev_presence: Presence | None = None  # v0.6.2: carries away_since/since across ticks
+    prev_tstat: dict[str, Any] | None = None  # last usable thermostat state (FR-OVR-3)
     seasonal_block: str | None = None
     active_control: bool = False
     control_alert_task: asyncio.Task[None] | None = None
@@ -192,6 +193,12 @@ class Runtime:
             setup_needed=not entity,
             sensors_missing=bool(entity) and self.ctx.settings.sensors_missing,
         )
+        # A change made at the thermostat or another app pauses the plan. Compared across
+        # ticks, so unavailable readings (HA or thermostat restarting) are skipped.
+        if st is not None and th is not None and th.hvac_mode not in ("unavailable", "unknown"):
+            if self.prev_tstat is not None and self.ctx.eff().base == "ACTIVE":
+                self.controller.on_thermostat_change(self.prev_tstat, st, now)
+            self.prev_tstat = st
         pres = await self.read_presence(now)
         prev_house = None if self.prev_presence is None else self.prev_presence.house
         self.prev_presence = pres
@@ -255,6 +262,7 @@ class Runtime:
             if self.ctx.stop_unpersisted:
                 control_live = control_live.model_copy(update={"ha_mirror": "off"})
             await self.controller.tick(snap, step, control_live, now, guard_extra=extra)
+            self.ctx.cold_rooms = self.controller.cold
             J.track_off_window(
                 self.conn, None if th is None else th.hvac_mode, now, s.off.reevaluate_h
             )

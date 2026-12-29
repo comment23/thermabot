@@ -2,10 +2,10 @@
 
 ## Target and purpose
 
-Plan version 5, updated 2026-12-15 for application **0.7.0** and add-on candidate
-**0.7.0-rc.3**. Current execution target is the unpublished working candidate, including
-saved-mode restart/HA recovery, HA-routed stop notifications, room research tools, room UI
-and Simple preferences.
+Plan version 6, updated 2026-12-28 for application **0.7.0** and add-on candidate
+**0.7.0-rc.4**. Current execution target is the unpublished working candidate, including
+cold-room protection, one-click Start control, saved-mode restart/HA recovery, HA-routed stop
+notifications, room research tools, room UI and Simple preferences.
 Record HEAD, dirty-source identity
 and application-source SHA-256 before/after; a HEAD commit alone does not identify
 uncommitted code. This run does not certify an existing tag or published image.
@@ -166,12 +166,12 @@ when a prerequisite failed or only policy-level regression evidence exists.
 | ID | Priority | Customer action / injection | Expected result | Evidence |
 | --- | --- | --- | --- | --- |
 | UAT-30 | P0 | Start Watching, apply healthy tick, Stop, reload | Correct state/mirror; Stop persists; zero thermostat writes throughout customer session | L, K, U |
-| UAT-31 | P0 | Complete Owner review/typed confirmation while readiness is blocked; refresh | Acknowledgements usable; blockers explicit; Control still unavailable; review not discarded | L |
-| UAT-32 | P0 | Inspect rc.11 one-start Watch exception, reason length, reload and non-Watch blockers | Only evidence gate waivable; no standing bypass/history rewrite; all other checks mandatory | L, K |
+| UAT-31 | P0 | Click Start control while a check fails, then when all pass (from Stopped) | Blocked with the failing check named; one click then starts Control; Owner only | L, K |
+| UAT-32 | P0 | Occupied room below its minimum (incl. basement default and per-room value), then recovered; empty house; warm outdoors | Boost setpoint and fan circulate within guards, then plan restored; no boost when empty or warm; no post-boost cooling in cold weather | K, T |
 | UAT-33 | P0 | Synthetic Watch/Active/Stop restart, HA reboot/recovery and interrupted Stop fixtures | Saved mode and Watch start survive; Active resumes only with fresh data, mirror on and guards satisfied; unfinished Stops remain blocked; fresh installs stay stopped/Shadow | L, B, T, K |
 | UAT-34 | P0 | Synthetic failed Stop persistence/handoff/network response; observe other sessions | Fail closed, visible warning, blocked start/write path, guarded retry; no false success | L, K, B |
 | UAT-35 | P1 | Request target override in Watch, run actual tick, reload, cancel | Request status reports blocked in Shadow; no thermostat write; cancellation returns to Watch | O, U |
-| UAT-36 | P0 | Synthetic expired request, retries, device limits and manual wall-panel change | At-most-once/three-minute semantics; limits and manual override precedence preserved | O, K |
+| UAT-36 | P0 | Synthetic expired request, retries, device limits and manual wall-panel change during Control | At-most-once/three-minute semantics; limits preserved; wall change opens an external override, is not set back, and the bot's own writes do not | O, K |
 | UAT-37 | P1 | Pause plan, reload, tick and cancel; member nudge within assigned room | Pause persists/cancels, nudge capability boundaries respected; safety not disabled | O, R, U |
 | UAT-38 | P0 | Unknown thermostat unit, unsupported mode/range/step, wrong entity/service | Guard and adapter layers reject; fallback never selects `off`; core remains pure | K, T, F |
 

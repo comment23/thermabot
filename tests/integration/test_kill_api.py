@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import sqlite3
 import time
 from datetime import datetime, timedelta
@@ -23,7 +22,6 @@ from tests.integration.test_controller import STEP, Sleeps, snap
 from tests.integration.test_main import env
 from thermabot.adapters import db
 from thermabot.adapters.ha_rest import HAError, HARest
-from thermabot.app import jobs as J
 from thermabot.app.auth import Principal
 from thermabot.app.controller import Controller
 from thermabot.app.main import build, load_env
@@ -35,13 +33,11 @@ from thermabot.app.routes_api import (
     kill,
     load_settings,
     settings_put,
-    shadow_evidence,
     stop_warning_of,
 )
 from thermabot.app.setup_api import save as setup_save
 from thermabot.config import Settings, StopHandoffCfg
 from thermabot.core.statemachine import Live, Persisted
-from thermabot.core.thermal import ThermalParams
 from thermabot.core.types import KillIn, Plan, RestoreStatus
 
 TSTAT = "climate.living_room"
@@ -91,38 +87,15 @@ def ready_for_control(ctx: Ctx) -> None:
     )
     ctx.snapshot = snap()
     ctx.plan = Plan(kind="fallback", created_at=NOW, steps=[STEP])
-    ctx.heartbeat_configured = True
     db.write_bot_state(
         ctx.conn,
         Persisted(kill_switch="on", run_mode="shadow", shadow_started_at=NOW - timedelta(days=8)),
         by="test",
         now=NOW,
     )
-    J.save_model(ctx.conn, ThermalParams(), 1.0, 100, NOW)
-    sample = json.dumps({"_thermabot": {"state": "SHADOW", "degraded_reason": None}})
-    start = NOW - timedelta(days=7)
-    ctx.conn.execute("BEGIN")
-    ctx.conn.executemany(
-        "INSERT INTO samples (ts, snapshot_json, bot_state) VALUES (?, ?, 'SHADOW')",
-        (
-            ((start + timedelta(minutes=minute)).isoformat(), sample)
-            for minute in range(7 * 24 * 60)
-        ),
-    )
-    ctx.conn.execute("COMMIT")
 
 
-CONTROL_APPROVAL = {
-    "enabled": True,
-    "mode": "active",
-    "confirmation": "ACTIVE",
-    "reviewed_shadow": True,
-    "reviewed_safety_net": True,
-}
-WATCH_OVERRIDE = {
-    **CONTROL_APPROVAL,
-    "watch_override_reason": "Reviewed historical Watch data before testing this update.",
-}
+CONTROL_APPROVAL = {"enabled": True, "mode": "active"}
 
 
 @pytest.mark.brd("FR-KILL-3")
@@ -308,18 +281,12 @@ def test_thermostat_change_restarts_watch_evidence(tmp_path: Path, method: str, 
     ctx, _, c, _ = wire(tmp_path)
     ready_for_control(ctx)
     owner = login(c, "alex")
-    assert shadow_evidence(ctx, db.read_bot_state(ctx.conn), NOW)[0]
     settings = c.get("/api/settings").json()
     settings["thermostat"]["entity_id"] = "climate.other"
 
     assert c.request(method, path, json=settings, headers=owner).status_code == 200
     state = db.read_bot_state(ctx.conn)
     assert state is not None and state.shadow_started_at == NOW
-
-    settings["thermostat"]["entity_id"] = TSTAT
-    assert c.request(method, path, json=settings, headers=owner).status_code == 200
-    assert not shadow_evidence(ctx, db.read_bot_state(ctx.conn), NOW)[0]
-    assert c.post("/api/kill", json=CONTROL_APPROVAL, headers=owner).status_code == 409
 
 
 @pytest.mark.brd("FR-MODE-2")
@@ -617,194 +584,30 @@ def test_on_requires_mode_and_owner(tmp_path: Path) -> None:
 
 
 @pytest.mark.brd("FR-MODE-3")
-def test_active_blocked_before_7_days(tmp_path: Path) -> None:
-    ctx, _, c, _ = wire(tmp_path)
+def test_one_click_starts_control_from_stopped(tmp_path: Path) -> None:
+    ctx, ha, c, _ = wire(tmp_path)
+    ready_for_control(ctx)
     h = login(c, "alex")
-    r = c.post("/api/kill", json={"enabled": True, "mode": "active"}, headers=h)
-    assert r.status_code == 409 and "7 d" in r.json()["detail"]
-    p = db.read_bot_state(ctx.conn)
-    assert p is not None and p.run_mode == "shadow"
-    assert (
-        ctx.conn.execute("SELECT COUNT(*) FROM audit WHERE action='kill_on_denied'").fetchone()[0]
-        == 1
-    )
-    db.write_bot_state(
-        ctx.conn,
-        Persisted(
-            kill_switch="on", run_mode="shadow", shadow_started_at=NOW - timedelta(days=7, hours=1)
-        ),
-        by="test",
-        now=NOW,
-    )
-    r = c.post("/api/kill", json={"enabled": True, "mode": "active"}, headers=h)
-    assert r.status_code == 409
-    assert db.read_bot_state(ctx.conn).run_mode == "shadow"
+    c.post("/api/kill", json={"enabled": False, "restore": "leave"}, headers=h)
 
+    r = c.post("/api/kill", json=CONTROL_APPROVAL, headers=h)
 
-@pytest.mark.brd("FR-MODE-3")
-def test_owner_watch_override_is_audited_and_not_reused(tmp_path: Path) -> None:
-    ctx, ha, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
-    ctx.conn.execute("DELETE FROM samples")
-    db.write_bot_state(
-        ctx.conn,
-        Persisted(kill_switch="on", run_mode="shadow", shadow_started_at=NOW),
-        by="test",
-        now=NOW,
-    )
-    headers = login(c, "alex")
-    readiness = c.get("/api/readiness").json()
-    assert not readiness["ready"] and readiness["ready_without_watch"]
-    assert c.post("/api/kill", json=CONTROL_APPROVAL, headers=headers).status_code == 409
-    response = c.post("/api/kill", json=WATCH_OVERRIDE, headers=headers)
-    assert response.status_code == 200 and response.json()["run_mode"] == "active"
-    audit = ctx.conn.execute(
-        "SELECT actor,detail_json FROM audit WHERE action='kill_on' ORDER BY id DESC LIMIT 1"
-    ).fetchone()
-    assert audit["actor"] == "alex"
-    detail = json.loads(audit["detail_json"])
-    assert detail["watch_override_reason"] == WATCH_OVERRIDE["watch_override_reason"]
-    assert "0.0 d" in detail["watch_evidence"]
-    assert ctx.conn.execute("SELECT COUNT(*) FROM samples").fetchone()[0] == 0
-    assert climate_calls(ha) == []
-    assert c.post("/api/kill", json={"enabled": False}, headers=headers).status_code == 200
-    assert (
-        c.post("/api/kill", json={"enabled": True, "mode": "shadow"}, headers=headers).status_code
-        == 200
-    )
-    assert c.post("/api/kill", json=CONTROL_APPROVAL, headers=headers).status_code == 409
-    assert db.read_bot_state(ctx.conn).run_mode == "shadow"
-
-
-@pytest.mark.brd("FR-MODE-3")
-@pytest.mark.parametrize(
-    "problem", ["no_model", "unconfigured", "stale_tick", "no_handoff", "no_net", "no_review"]
-)
-def test_watch_override_preserves_other_control_gates(tmp_path: Path, problem: str) -> None:
-    ctx, ha, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
-    ctx.conn.execute("DELETE FROM samples")
-    body = dict(WATCH_OVERRIDE)
-    if problem == "no_model":
-        ctx.conn.execute("DELETE FROM models")
-    elif problem == "unconfigured":
-        ctx.settings = ctx.settings.model_copy(update={"thermostat": Settings().thermostat})
-    elif problem == "stale_tick":
-        ctx.last_tick = NOW - timedelta(minutes=4)
-    elif problem == "no_handoff":
-        ctx.settings = HOUSE
-    elif problem == "no_net":
-        ctx.heartbeat_configured = False
-    elif problem == "no_review":
-        body["reviewed_safety_net"] = False
-    response = c.post("/api/kill", json=body, headers=login(c, "alex"))
-    assert response.status_code == 409, response.json()
-    assert db.read_bot_state(ctx.conn).run_mode == "shadow"
-    assert climate_calls(ha) == []
-
-
-@pytest.mark.brd("FR-MODE-3")
-def test_watch_override_rechecks_after_mirror_enable(tmp_path: Path) -> None:
-    ctx, ha, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
-    ctx.conn.execute("DELETE FROM samples")
-
-    async def lose_readiness(_: bool) -> None:
-        ctx.heartbeat_configured = False
-
-    ctx.set_mirror = lose_readiness
-    response = c.post("/api/kill", json=WATCH_OVERRIDE, headers=login(c, "alex"))
-    assert response.status_code == 409
-    assert db.read_bot_state(ctx.conn).run_mode == "shadow"
-    assert climate_calls(ha) == []
-
-
-@pytest.mark.brd("FR-MODE-3")
-def test_watch_override_cannot_enable_control_without_audit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ctx, ha, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
-    ctx.conn.execute("DELETE FROM samples")
-    headers = login(c, "alex")
-    audit = db.audit
-
-    def fail_override_audit(
-        conn: sqlite3.Connection, actor: str, action: str, detail: dict[str, object], **kw: Any
-    ) -> None:
-        if action == "watch_override":
-            raise sqlite3.OperationalError("simulated audit failure")
-        audit(conn, actor, action, detail, **kw)
-
-    monkeypatch.setattr(db, "audit", fail_override_audit)
-    with pytest.raises(sqlite3.OperationalError, match="simulated audit failure"):
-        c.post("/api/kill", json=WATCH_OVERRIDE, headers=headers)
-    assert db.read_bot_state(ctx.conn).run_mode == "shadow"
-    assert climate_calls(ha) == []
-
-
-@pytest.mark.brd("FR-MODE-3")
-def test_watch_evidence_survives_database_reopen(tmp_path: Path) -> None:
-    ctx, _, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
+    assert r.status_code == 200 and r.json()["state"] == "ACTIVE"
     state = db.read_bot_state(ctx.conn)
-    assert shadow_evidence(ctx, state, NOW)[0]
-    path = ctx.conn.execute("PRAGMA database_list").fetchone()["file"]
-    ctx.conn.close()
-    ctx.conn = db.open_db(path, now=NOW)
-    ctx.auth.conn = ctx.conn
-    assert db.read_bot_state(ctx.conn) == state
-    assert shadow_evidence(ctx, db.read_bot_state(ctx.conn), NOW)[0]
-    assert c.post("/api/kill", json=CONTROL_APPROVAL, headers=login(c, "alex")).status_code == 200
-    assert (
-        ctx.conn.execute("SELECT COUNT(*) FROM audit WHERE action='watch_override'").fetchone()[0]
-        == 0
-    )
+    assert state is not None and state.kill_switch == "on" and state.run_mode == "active"
+    assert ha.states["input_boolean.thermabot_enabled"]["state"] == "on"
+    assert climate_calls(ha) == []
 
 
 @pytest.mark.brd("NFR-SEC-1")
 @pytest.mark.parametrize("user", ["ann", "jordan"])
-def test_watch_override_requires_owner(tmp_path: Path, user: str) -> None:
+def test_control_requires_owner(tmp_path: Path, user: str) -> None:
     ctx, ha, c, _ = wire(tmp_path)
     ready_for_control(ctx)
-    response = c.post("/api/kill", json=WATCH_OVERRIDE, headers=login(c, user))
+    response = c.post("/api/kill", json=CONTROL_APPROVAL, headers=login(c, user))
     assert response.status_code == 403
     assert db.read_bot_state(ctx.conn).run_mode == "shadow"
     assert ha.calls == []
-
-
-@pytest.mark.brd("FR-MODE-3")
-@pytest.mark.parametrize("reason", ["", " " * 20, "too short", "x" * 501, True])
-def test_watch_override_requires_valid_reason(tmp_path: Path, reason: object) -> None:
-    ctx, ha, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
-    response = c.post(
-        "/api/kill",
-        json={**CONTROL_APPROVAL, "watch_override_reason": reason},
-        headers=login(c, "alex"),
-    )
-    assert response.status_code == 422
-    assert db.read_bot_state(ctx.conn).run_mode == "shadow"
-    assert ha.calls == []
-
-
-@pytest.mark.brd("FR-MODE-3")
-def test_control_requires_owner_review_even_when_ready(tmp_path: Path) -> None:
-    ctx, _, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
-    h = login(c, "alex")
-
-    for field in ("confirmation", "reviewed_shadow", "reviewed_safety_net"):
-        incomplete = {**CONTROL_APPROVAL, field: None}
-        r = c.post("/api/kill", json=incomplete, headers=h)
-        assert r.status_code in (409, 422)
-        state = db.read_bot_state(ctx.conn)
-        assert state is not None and state.run_mode == "shadow"
-
-    r = c.post("/api/kill", json=CONTROL_APPROVAL, headers=h)
-    assert r.status_code == 200 and r.json()["state"] == "ACTIVE"
-    state = db.read_bot_state(ctx.conn)
-    assert state is not None and state.shadow_started_at is None
 
 
 @pytest.mark.brd("FR-MODE-3")
@@ -833,7 +636,7 @@ def test_control_rechecks_readiness_after_mirror_enable(tmp_path: Path) -> None:
     async def lose_readiness(_: bool) -> None:
         state = db.read_bot_state(ctx.conn)
         assert state is not None and state.run_mode == "shadow"
-        ctx.heartbeat_configured = False
+        ctx.last_tick = NOW - timedelta(minutes=4)
 
     ctx.set_mirror = lose_readiness
     r = c.post("/api/kill", json=CONTROL_APPROVAL, headers=login(c, "alex"))
@@ -844,196 +647,27 @@ def test_control_rechecks_readiness_after_mirror_enable(tmp_path: Path) -> None:
 
 
 @pytest.mark.brd("FR-MODE-3")
-@pytest.mark.parametrize(
-    "problem",
-    [
-        "missing_day",
-        "sampling_gap",
-        "untracked",
-        "not_shadow",
-        "effective_active",
-        "unexplained_degradation",
-        "sent_write",
-        "unconfirmed_write",
-        "interrupted",
-        "restart",
-        "stopped",
-        "mirror_off",
-        "stale_tick",
-        "handoff_disabled",
-        "handoff_off_grid",
-        "handoff_celsius_deadband",
-        "no_model",
-        "corrupt_model",
-        "no_plan",
-        "no_safety_net",
-        "unacknowledged_stop",
-        "corrupt_stop_warning",
-    ],
-)
-def test_control_rejects_untrustworthy_evidence_or_unready_state(
-    tmp_path: Path, problem: str
-) -> None:
+@pytest.mark.parametrize("problem", ["ha_down", "stale_tick", "no_sensors", "single_setpoint"])
+def test_control_rejects_an_unready_system(tmp_path: Path, problem: str) -> None:
     ctx, ha, c, _ = wire(tmp_path)
     ready_for_control(ctx)
-    when = NOW - timedelta(days=6)
-    ts = when.isoformat()
-    if problem == "missing_day":
-        ctx.conn.execute(
-            "DELETE FROM samples WHERE ts>=? AND ts<?",
-            (ts, (when + timedelta(days=1)).isoformat()),
-        )
-    elif problem == "sampling_gap":
-        ctx.conn.execute(
-            "DELETE FROM samples WHERE ts>=? AND ts<?",
-            (ts, (when + timedelta(minutes=4)).isoformat()),
-        )
-    elif problem == "untracked":
-        ctx.conn.execute("UPDATE samples SET snapshot_json='{}' WHERE ts=?", (ts,))
-    elif problem == "not_shadow":
-        ctx.conn.execute("UPDATE samples SET bot_state='ACTIVE' WHERE ts=?", (ts,))
-    elif problem == "effective_active":
-        ctx.conn.execute(
-            "UPDATE samples SET snapshot_json=? WHERE ts=?",
-            (json.dumps({"_thermabot": {"state": "ACTIVE"}}), ts),
-        )
-    elif problem == "unexplained_degradation":
-        ctx.conn.execute(
-            "UPDATE samples SET snapshot_json=? WHERE ts=?",
-            (json.dumps({"_thermabot": {"state": "DEGRADED"}}), ts),
-        )
-    elif problem in ("sent_write", "unconfirmed_write"):
-        outcome = "sent" if problem == "sent_write" else "failed"
-        ctx.conn.execute(
-            "INSERT INTO writes (ts, service, entity_id, data_json, reason, outcome)"
-            " VALUES (?, 'set_temperature', ?, '{}', 'test', ?)",
-            (ts, TSTAT, outcome),
-        )
-    elif problem in ("interrupted", "restart"):
-        action = "kill_off" if problem == "interrupted" else "restart_to_shadow"
-        db.audit(ctx.conn, "test", action, {}, now=when)
-    elif problem == "stopped":
-        db.write_bot_state(
-            ctx.conn,
-            Persisted(
-                kill_switch="off",
-                run_mode="shadow",
-                shadow_started_at=NOW - timedelta(days=8),
-                disabled_since=NOW,
-            ),
-            by="test",
-            now=NOW,
-        )
-    elif problem == "mirror_off":
-        ctx.live = ctx.live.model_copy(update={"ha_mirror": "off"})
+    assert ctx.snapshot is not None
+    if problem == "ha_down":
+        ctx.ha_health = "down"
     elif problem == "stale_tick":
         ctx.last_tick = NOW - timedelta(minutes=4)
-    elif problem == "handoff_disabled":
-        ctx.settings = HOUSE
-    elif problem == "handoff_off_grid":
-        ctx.settings = HOUSE.model_copy(
-            update={"stop_handoff": StopHandoffCfg(enabled=True, heat_f=66.5, cool_f=74)}
-        )
-    elif problem == "handoff_celsius_deadband":
-        ctx.settings = HOUSE.model_copy(
-            update={"stop_handoff": StopHandoffCfg(enabled=True, heat_f=66, cool_f=69)}
-        )
-        assert ctx.snapshot is not None
-        th = ctx.snapshot.thermostat.model_copy(
-            update={
-                "temperature_unit": "°C",
-                "min_temp": 50,
-                "max_temp": 95,
-                "target_temp_step": 0.9,
-            }
-        )
+    elif problem == "no_sensors":
+        ctx.settings = ctx.settings.model_copy(update={"sensors": Settings().sensors})
+    elif problem == "single_setpoint":
+        th = ctx.snapshot.thermostat.model_copy(update={"hvac_modes": ["off", "heat"]})
         ctx.snapshot = ctx.snapshot.model_copy(update={"thermostat": th})
-    elif problem == "no_model":
-        ctx.conn.execute("DELETE FROM models")
-    elif problem == "corrupt_model":
-        ctx.conn.execute("UPDATE models SET params_json='not-json'")
-    elif problem == "no_plan":
-        ctx.plan = None
-    elif problem == "no_safety_net":
-        ctx.heartbeat_configured = False
-    elif problem == "unacknowledged_stop":
-        db.write_kv(ctx.conn, "stop_handoff_warning", "Check the thermostat.", now=NOW)
-    elif problem == "corrupt_stop_warning":
-        db.write_kv(ctx.conn, "stop_handoff_warning", "Check the thermostat.", now=NOW)
-        ctx.conn.execute("UPDATE bot_kv SET checksum='invalid' WHERE key='stop_handoff_warning'")
 
-    h = login(c, "alex")
-    r = c.post("/api/kill", json=CONTROL_APPROVAL, headers=h)
+    r = c.post("/api/kill", json=CONTROL_APPROVAL, headers=login(c, "alex"))
+
     assert r.status_code == 409, (problem, r.json())
     state = db.read_bot_state(ctx.conn)
     assert state is not None and state.run_mode == "shadow"
     assert climate_calls(ha) == []
-
-
-@pytest.mark.brd("FR-MODE-3")
-@pytest.mark.parametrize(("missing", "ready"), [(504, True), (505, False)])
-def test_watch_evidence_requires_95_percent_sampling(
-    tmp_path: Path, missing: int, ready: bool
-) -> None:
-    ctx, _, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
-    start = NOW - timedelta(days=7)
-    minutes = list(range(5, 7 * 24 * 60, 20)) + [7 * 24 * 60 - 2]
-    ctx.conn.executemany(
-        "DELETE FROM samples WHERE ts=?",
-        (((start + timedelta(minutes=m)).isoformat(),) for m in minutes[:missing]),
-    )
-    login(c, "alex")
-    checks = c.get("/api/readiness").json()["checks"]
-    assert next(ch for ch in checks if ch["id"] == "soak")["ok"] is ready
-
-
-@pytest.mark.brd("FR-MODE-3")
-@pytest.mark.parametrize(("missing", "ready"), [(2, True), (3, False)])
-def test_watch_evidence_rejects_gaps_over_three_minutes(
-    tmp_path: Path, missing: int, ready: bool
-) -> None:
-    ctx, _, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
-    start = NOW - timedelta(days=6)
-    ctx.conn.execute(
-        "DELETE FROM samples WHERE ts>=? AND ts<?",
-        (start.isoformat(), (start + timedelta(minutes=missing)).isoformat()),
-    )
-    login(c, "alex")
-    checks = c.get("/api/readiness").json()["checks"]
-    assert next(ch for ch in checks if ch["id"] == "soak")["ok"] is ready
-
-
-@pytest.mark.brd("FR-MODE-3")
-def test_watch_evidence_requires_a_timezone_for_start(tmp_path: Path) -> None:
-    ctx, _, _, _ = wire(tmp_path)
-    state = Persisted(kill_switch="on", run_mode="shadow", shadow_started_at=datetime(2026, 9, 1))
-
-    ok, detail = shadow_evidence(ctx, state, NOW)
-
-    assert not ok and "7 d" in detail
-
-
-@pytest.mark.brd("FR-MODE-3")
-def test_owner_can_review_degraded_samples_and_pre_send_refusals(tmp_path: Path) -> None:
-    ctx, _, c, _ = wire(tmp_path)
-    ready_for_control(ctx)
-    ts = (NOW - timedelta(days=6)).isoformat()
-    ctx.conn.execute(
-        "UPDATE samples SET snapshot_json=?, stale_rooms='study' WHERE ts=?",
-        (json.dumps({"_thermabot": {"state": "DEGRADED", "degraded_reason": "weather"}}), ts),
-    )
-    ctx.conn.execute(
-        "INSERT INTO writes (ts, service, entity_id, data_json, reason, outcome, guard)"
-        " VALUES (?, 'set_temperature', ?, '{}', 'refused', 'failed', 'not_sent')",
-        (ts, TSTAT),
-    )
-    h = login(c, "alex")
-    readiness = c.get("/api/readiness").json()
-    soak = next(ch for ch in readiness["checks"] if ch["id"] == "soak")
-    assert readiness["ready"] and "1 degraded, 1 with stale rooms" in soak["detail"]
-    assert c.post("/api/kill", json=CONTROL_APPROVAL, headers=h).status_code == 200
 
 
 @pytest.mark.brd("FR-KILL-1")

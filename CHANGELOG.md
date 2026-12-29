@@ -5,6 +5,27 @@ stable releases and do not satisfy any documented live-soak or owner-review gate
 notes are retained here, but historical source tags and release assets are not copied from the
 private development repository.
 
+## 0.7.0-rc.4 - 2026-12-28 (prerelease)
+
+Application version `0.7.0`; add-on and Compose version `0.7.0-rc.4`. Images publish from
+`main` after CI; wait for successful publication before updating. This update does not create a
+GitHub release/tag or satisfy the pending live SHADOW soak and Owner-review gates.
+
+- **Cold-room protection.** While an occupied room reads below its minimum (65°F by default,
+  62°F for basements, or a per-room value) in heating weather, Control holds at least 74°F and
+  circulates the fan until the room recovers by 1°F. For 3 hours after a boost it does not switch
+  to cooling in cold weather. Settings are under **Home & rooms**; Home shows the cold rooms.
+  All existing write guards still apply.
+- **One-click Start control.** Removed the seven-day Watch gate, Watch exception, typed `ACTIVE`,
+  review checkboxes and the model, stop band, safety-net, plan and stop-warning gates. Control
+  now needs only a current thermostat reading, configured HVAC sensors and a capable device.
+  It can start from Stopped. Only an Owner can start it, and hard safety limits are unchanged.
+- **Home Assistant reboots.** Documented that a UI-created `input_boolean.thermabot_enabled`
+  helper with an "initial" value turns Thermabot off at every HA reboot, and how to fix it.
+- **Changes at the thermostat are respected.** A change Thermabot did not make now pauses the
+  plan until the next schedule block instead of being set back. A thermostat running its own
+  schedule also triggers this; use Permanent Hold.
+
 ## 0.7.0-rc.3 - 2026-12-15 (prerelease)
 
 Application version `0.7.0`; add-on and Compose version `0.7.0-rc.3`. Images publish

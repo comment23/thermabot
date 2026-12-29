@@ -50,7 +50,7 @@ sign-in when no configuration exists, or opens it from the dashboard banner (or 
    until then. Stop Control before changing or removing the thermostat. While the saved
    thermostat differs from the running one, direct climate reads and writes are paused; restart
    to use the new thermostat. Restoring the saved thermostat to the running one also clears the
-   mismatch. Any thermostat change restarts the seven-day Watch evidence window.
+   mismatch. Any thermostat change restarts the Watch clock.
 
 The wizard only reads from Home Assistant (`GET /api/config`, `GET /api/states`, cached 15 s,
 5 s timeout). It never calls a Home Assistant service.
@@ -80,47 +80,53 @@ The planned schedule remains paused while an override is open, including when it
 blocked or fails. Cancel it to resume planning. Cancellation cannot recall a command already
 sent to Home Assistant or undo a thermostat change.
 
+While Control is active, a mode, setpoint, fan or preset change that Thermabot did not make
+(at the thermostat, in another app or by an automation) also opens an override. The plan,
+including cold-room protection, stays paused until the next schedule block or until you cancel
+it; the safety limits still apply. It is noticed on the next tick, within about a minute.
+**A thermostat running its own schedule looks the same as a person changing it**, so set the
+thermostat to **Permanent Hold** (or turn its schedule off) when Thermabot should be in charge.
+Changes made while Thermabot itself is restarting are not detected.
+
+## Cold rooms
+
+A thermostat only measures the air where it hangs, so distant rooms can be much colder than it
+reads. Add those rooms with their temperature sensors under **Settings > Home & rooms**. While
+an occupied room is below its minimum in heating weather, Control holds at least the boost
+setpoint and circulates the fan (if the thermostat lists `circulate`) until the room is 1°F above
+the minimum. For 3 hours after a boost it does not switch to cooling in cold weather.
+
+| Setting (**Cold-room protection**) | Default |
+| --- | --- |
+| Minimum room temperature | 65°F; 62°F for rooms or floors named "basement" |
+| Boost heat setpoint | 74°F |
+| Circulate fan | On |
+| Only when outdoors is below | 60°F (with no outdoor sensor: only while the thermostat is heating) |
+
+Each room can set its own minimum under **Comfort importance and sensor settings**. Stale or
+unavailable sensors are ignored, nothing happens while the house is empty, and every write passes
+the usual guards and limits. Lower the minimum of a room that can never warm up, or it will keep
+the boost on.
+
 ## Watch, control, and stop
 
-An Owner starts the bot in **Watch (SHADOW)**. Watch records recommendations but never writes
-the thermostat. In **Safety & control**, the Owner can configure and enable a stop comfort
-band, independent of the schedule. It is disabled by default.
+**Watch (SHADOW)** records recommendations but never writes the thermostat. In **Safety &
+control**, the Owner can configure and enable a stop comfort band, independent of the schedule.
+It is disabled by default.
 If the HA enable mirror cannot be confirmed during a Watch start, the request remains enabled
 but the bot may still be stopped; Watch can begin when the mirror becomes available. Check status.
 
-Starting **Control (ACTIVE)** is a separate Owner action. The server requires:
+An Owner clicks **Start control (ACTIVE)** on Home or Safety & control, from Stopped or Watch.
+The server requires:
 
-- A running, healthy Watch and a current thermostat reading and plan.
-- Seven elapsed days of tracked Watch evidence: at least 9,576 of 10,080 minute samples
-  (95%), no gaps longer than three minutes, a current sample, and no untracked or non-SHADOW
-  samples. Sent and unconfirmed thermostat writes invalidate the window.
-- A valid fitted model, configured HVAC sensors, known device capabilities, and an enabled
-  stop band compatible with the thermostat and safety limits.
-- Preliminary safety-net configuration and the Owner's explicit review of the seven-day
-  history, degraded intervals, stale rooms, and the independent Home Assistant safety net.
-  A configured heartbeat or helper alone does **not** prove that the safety net works.
-- Any previous stop warning must be checked and acknowledged before Control can start.
+- A current Home Assistant tick and thermostat reading.
+- Configured HVAC sensors (blower, compressor or outdoor).
+- A known temperature unit, setpoint range and increment, and a `heat_cool` or `auto` mode.
 
-The Owner confirms the review and types `ACTIVE`. The displayed plan is a current
-recommendation, not a guarantee of the first command. A missing day, long outage, stop,
-control interval, untracked data, or potentially sent write requires a new seven-day Watch
-window by default. A normal update/restart while already Watching preserves the saved start
-time and samples; the update itself does not reset Watch. A long update outage can still
-fail the sampling/currentness requirements.
-
-For reviewed historical data or deliberate testing, an Owner can expand **Use existing Watch
-history or test without waiting seven days** under **Safety and control**. Select the Watch-only
-exception and give a reason of 10 to 500 characters. This waives only the seven-day evidence
-gate for that one Control start. It never rewrites history, backdates Watch, or marks the live
-soak complete. All other readiness checks, both review acknowledgements, and the typed `ACTIVE`
-confirmation remain mandatory. The server checks readiness again after confirming the HA
-mirror. The reason and actual evidence status are audited atomically before Control is saved;
-an audit failure leaves Watch unchanged. Reloading clears the selection, and a later start
-requires a new explicit exception. API clients supply the optional `watch_override_reason`
-on the existing `POST api/kill` Control-start request.
-
-If the HA enable mirror cannot be confirmed on, Control is not enabled. These automated
-checks do not substitute for the live-soak review or release gate.
+No Watch period, fitted model or typed confirmation is required. Without a fitted model Control
+follows the schedule bands. Write guards, rate limits and hard safety limits apply to every
+write. The server checks again after confirming the HA mirror; if the mirror cannot be confirmed
+on, Control is not enabled.
 
 Stopping Watch makes no thermostat write, even if the thermostat is off. Stopping Control
 attempts the Owner's configured band through the normal safety guards and read-back. The
@@ -132,17 +138,14 @@ warning remains visible until an Owner or Admin acknowledges it after checking.
 A Settings or setup save waits for an in-progress start or stop to finish, so a handoff uses
 one committed configuration. An Owner can still update the stop comfort band during Control.
 If the HA enable mirror cannot be confirmed off, the bot remains stopped locally and shows
-the same persistent warning. Reload Safety & control after acknowledgement to refresh readiness.
+the same persistent warning.
 If Stop cannot be saved, thermostat writes are paused in the running process, the bot attempts
 to turn the HA mirror off, and an error asks you to check the thermostat and retry Stop. The
 warning cannot be acknowledged until Stop is saved; an unfinished Stop continues to block
 Active control after a restart.
 
 The legacy API's `restore: "leave"` option cannot bypass an Active handoff. A stopped bot
-stays stopped across restart; Watch resumes as Watch, retaining its evidence start time;
-previously approved Active resumes as Active. Restarting does not grant new control approval
-or reset the Watch clock. A deliberate return from Active to Watch still requires a new
-evidence window and Owner approval before starting Control again.
+stays stopped across restart; Watch resumes as Watch; Active resumes as Active.
 
 During an HA outage, Thermabot clears stale readings and pauses thermostat writes without
 changing the saved mode. It retries on its normal tick (normally every 60 seconds). After
@@ -151,12 +154,14 @@ mirror on, and all normal guards satisfied. It evaluates the current plan and re
 not a queue of missed thermostat commands. An explicit Stop, unfinished Stop, manual
 mirror disable, or heartbeat-loss safety-net disable is never overridden by recovery.
 
-HA's `input_boolean.thermabot_enabled` helper must restore its last state across HA restarts.
-The supplied helper reference and downloadable survivability package omit `initial` for
-that reason; a new helper still defaults to off. If you installed an older downloadable
-package, remove `initial: false` from this helper's YAML and validate/reload or restart HA
-as appropriate. Do not force `initial: true` or automate re-enabling a disabled helper:
-an off mirror remains a deliberate write barrier.
+HA's `input_boolean.thermabot_enabled` helper must restore its last state across HA restarts,
+or every reboot turns Thermabot off. The supplied helper reference and downloadable
+survivability package omit `initial` for that reason; a new helper still defaults to off.
+If you installed an older downloadable package, remove `initial: false` from this helper's YAML
+and validate/reload or restart HA. A helper created in the HA UI or API with an initial value
+has the same problem: recreate it without one. Do not force `initial: true` or automate
+re-enabling a disabled helper: an off mirror remains a deliberate write barrier. Also turn on
+the add-on's **Watchdog** toggle so Supervisor restarts it if it stops.
 
 ## Home Assistant stop notifications
 

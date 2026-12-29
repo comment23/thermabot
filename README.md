@@ -14,12 +14,12 @@ over convenience.
 |---|---|---|
 | Application | 0.7.0 | Room tools and simplified settings; distributed as a prerelease, not stable/live acceptance |
 | Stable | v0.6.7 | Historical release retained in the private archive; its history is not copied here |
-| Add-on prerelease | [0.7.0-rc.3](CHANGELOG.md#070-rc3---2026-12-15-prerelease) | Saved-mode recovery; images publish from main after CI; live acceptance remains pending |
+| Add-on prerelease | [0.7.0-rc.4](CHANGELOG.md#070-rc4---2026-12-28-prerelease) | Cold-room protection and one-click Start control; images publish from main after CI; live acceptance remains pending |
 | GitHub prerelease | [v0.7.0-rc.1](https://github.com/comment23/thermabot/releases/tag/v0.7.0-rc.1) | Versioned prerelease; see [release notes](CHANGELOG.md#070-rc1---2026-11-26-prerelease) and [scoped UAT evidence](docs/uat-0.7.0.md) |
 
 Wait for successful `addon-publish` and anonymous image-resolution checks before installing
 the catalog update. This source uses application `0.7.0` and add-on prerelease
-`0.7.0-rc.3`. The latest GitHub prerelease remains `v0.7.0-rc.1`; this add-on update
+`0.7.0-rc.4`. The latest GitHub prerelease remains `v0.7.0-rc.1`; this add-on update
 does not create a version tag or GitHub release. Fresh installations remain stopped/SHADOW.
 Updating preserves previously approved Active control only after fresh HA reads and all
 safety checks; it does not certify the pending live acceptance.
@@ -36,12 +36,12 @@ authorize enabling thermostat control. See [CHANGELOG.md](CHANGELOG.md) for rele
   not read or write a climate entity.
 - The kill switch is off and the run mode defaults to **SHADOW**. SHADOW simulates decisions
   and sends no thermostat writes.
-- Starting always enters Watch/SHADOW. Control/ACTIVE requires a separate Owner review and
-  seven days of tracked evidence by default. An Owner can explicitly waive only that evidence
-  gate for one Control start with an audited testing/history-review reason; all other safeguards
-  still apply. Restarts preserve the saved mode: Active resumes only after fresh HA readings
-  and the usual safety checks, with its enable mirror still on. The Watch exception never
-  certifies the live-soak release gate.
+- An Owner starts Control/ACTIVE with one click once the thermostat reading is current, HVAC
+  sensors are configured and the thermostat is capable. Watch/SHADOW remains available to
+  preview decisions first. Restarts preserve the saved mode: Active resumes only after fresh
+  HA readings and the usual safety checks, with its enable mirror still on.
+- While an occupied room is colder than its minimum, Control raises the heat setpoint and
+  circulates the fan. See [Cold rooms](docs/setup.md#cold-rooms).
 - Stopping Watch makes no thermostat write. Stopping Control attempts an Owner-configured
   comfort band, but still stops and warns if the guarded handoff cannot be confirmed.
   See [Watch, control, and stop](docs/setup.md#watch-control-and-stop).

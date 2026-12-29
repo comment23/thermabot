@@ -182,22 +182,19 @@
     }
     for (const description of document.querySelectorAll('[data-lifecycle-description]')) {
       description.textContent = text === 'Active'
-        ? 'Thermostat changes pass through the safety checks. Restarting returns to Watch.'
+        ? 'Thermostat changes pass through the safety checks. Restarts keep the current mode.'
         : text === 'Stopped' || text === 'Setup needed'
-        ? 'Start Watch to collect evidence. Starting never enables thermostat control.'
+        ? 'Start control to manage the thermostat, or Watch to see recommendations first.'
         : 'Watch makes recommendations without changing the thermostat.';
+    }
+    for (const start of document.querySelectorAll('[data-control-start]')) {
+      start.hidden = text === 'Active' || text === 'Setup needed';
     }
     const readiness = $('[data-testid=readiness]');
     if (readiness && prev && prev !== s.state) {
-      readiness.dataset.ready = 'no';
-      readiness.dataset.readyWithoutWatch = 'no';
-      for (const id of ['reviewed-shadow', 'reviewed-safety-net', 'watch-override']) { const el = $('#' + id); if (el) el.checked = false; }
-      if ($('#watch-override-reason')) $('#watch-override-reason').value = '';
-      if ($('#active-word')) $('#active-word').value = '';
       const summary = $('[data-testid=control-readiness-summary]');
-      if (summary) summary.textContent = 'State changed. Refresh checks before approving Control.';
+      if (summary) summary.textContent = 'State changed. Refresh checks to update.';
     }
-    refreshActiveButton();
     const warning = $('#ha-connection-warning');
     if (warning && s.ha_health) warning.hidden = s.ha_health !== 'down';
     const ha = $('[data-testid=ha-chip]');
@@ -283,11 +280,12 @@
     if (resume) resume.disabled = !!retry;
     for (const action of document.querySelectorAll('[data-watch-action]')) {
       action.textContent = on ? 'Stop thermabot' : 'Start watching';
-      action.className = on ? 'stop' : 'resume';
+      action.className = on ? 'stop' : 'resume secondary';
       action.dataset.kill = on ? 'open' : 'resume';
       action.hidden = !on && action.dataset.canStart !== '1';
       action.disabled = !on && !!retry;
     }
+    for (const start of document.querySelectorAll('[data-control-start]')) start.disabled = !!retry;
   }
   async function openStop() {
     const dlg = $('#stop-sheet');
@@ -355,45 +353,7 @@
     if (!res.ok) { toast(detail(res), 'error'); return; }
     const section = button.closest('section');
     if (section) section.hidden = true;
-    const refresh = button.dataset.notice === 'stop_handoff' && $('[data-testid=readiness]');
-    toast(refresh ? 'Notice acknowledged. Reload this page to update readiness.' : 'Notice acknowledged', 'ok');
-  }
-  function watchOverrideReason() {
-    return $('#watch-override')?.checked ? $('#watch-override-reason').value.trim() : null;
-  }
-  function controlReady() {
-    const list = $('[data-testid=readiness]');
-    const reason = watchOverrideReason();
-    if (reason !== null && (reason.length < 10 || reason.length > 500)) return false;
-    return !!(list && (list.dataset.ready === 'yes' ||
-      (list.dataset.readyWithoutWatch === 'yes' && reason)));
-  }
-  function activeReviewed() {
-    const word = $('#active-word');
-    const shadow = $('#reviewed-shadow');
-    const net = $('#reviewed-safety-net');
-    return !!(word && word.value === 'ACTIVE' && shadow && shadow.checked
-      && net && net.checked && controlReady()
-      && $('#state-badge')?.dataset.mode !== 'active');
-  }
-  function refreshActiveButton() {
-    const reason = $('#watch-override-reason');
-    if (reason) reason.disabled = !$('#watch-override').checked;
-    const blockers = $('[data-testid=control-blockers]');
-    if (blockers) blockers.hidden = controlReady();
-    const btn = $('[data-testid=kill-on-active]');
-    if (btn) btn.disabled = !activeReviewed();
-    const hint = $('#control-approval-hint');
-    if (hint) {
-      const ready = controlReady();
-      const active = $('#state-badge')?.dataset.mode === 'active';
-      hint.textContent = active ? 'Control is running. Use Stop thermabot to end control.'
-        : !ready ? 'Resolve readiness blockers, or explain an explicit Watch-only exception, then refresh checks.'
-        : activeReviewed() ? (watchOverrideReason()
-          ? 'Watch exception selected for this start. Control can change the thermostat; your reason will be audited.'
-          : 'Ready for your approval. Starting Control can change the thermostat.')
-        : 'Complete both acknowledgements and type ACTIVE to enable Start control.';
-    }
+    toast('Notice acknowledged', 'ok');
   }
   async function refreshReadiness(button) {
     button.disabled = true;
@@ -402,7 +362,6 @@
     if (!res.ok) { toast(detail(res), 'error'); return; }
     const list = $('[data-testid=readiness]');
     list.dataset.ready = res.data.ready ? 'yes' : 'no';
-    list.dataset.readyWithoutWatch = res.data.ready_without_watch ? 'yes' : 'no';
     for (const check of res.data.checks) {
       const row = list.querySelector(`[data-check="${CSS.escape(check.id)}"]`);
       if (!row) continue;
@@ -410,11 +369,6 @@
       $('.check-result', row).textContent = check.ok ? 'Passed' : 'Needs attention';
       $('.meta', row).textContent = check.detail;
     }
-    const blockers = $('[data-testid=control-blockers]');
-    blockers.hidden = res.data.ready;
-    $('ul', blockers).replaceChildren(...res.data.checks.filter((ch) => !ch.ok).map((ch) => {
-      const li = document.createElement('li'); li.textContent = ch.label; return li;
-    }));
     $('[data-testid=control-readiness-summary]').textContent =
       `${res.data.checks.filter((ch) => ch.ok).length} of ${res.data.checks.length} checks passed`;
     const next = $('[data-readiness-next-step]');
@@ -426,7 +380,6 @@
       first.hidden = !res.data.first_write;
       first.textContent = res.data.first_write ? 'Current planned target (may change): ' + res.data.first_write : '';
     }
-    refreshActiveButton();
     toast('Readiness checks refreshed', 'ok');
   }
   function refreshHome(which) {
@@ -494,21 +447,7 @@
     else if (a === 'off-band') submitKill({ enabled: false, restore: 'band' });
     else if (a === 'off-leave') submitKill({ enabled: false, restore: 'leave' });
     else if (a === 'retry-stop') submitKill({ enabled: false });
-    else if (a === 'on-active') {
-      const word = $('#active-word');
-      if (!activeReviewed()) { toast('Complete the Owner review and type ACTIVE', 'error'); return; }
-      submitKill({
-        enabled: true, mode: 'active', confirmation: word.value,
-        reviewed_shadow: true, reviewed_safety_net: true,
-        watch_override_reason: watchOverrideReason(),
-      });
-    }
-  });
-  document.addEventListener('input', (e) => {
-    if (['active-word', 'reviewed-shadow', 'reviewed-safety-net', 'watch-override', 'watch-override-reason'].includes(e.target.id)) refreshActiveButton();
-  });
-  document.addEventListener('change', (e) => {
-    if (['reviewed-shadow', 'reviewed-safety-net', 'watch-override'].includes(e.target.id)) refreshActiveButton();
+    else if (a === 'on-active') submitKill({ enabled: true, mode: 'active' });
   });
   document.addEventListener('close', (e) => {
     const dlg = e.target;
@@ -539,7 +478,6 @@
   }
   document.addEventListener('DOMContentLoaded', () => {
     startLive(); countdown(); labelToggle(); tracks();
-    refreshActiveButton();
     refreshSystemStatus();
     $('[data-testid=settings-nav] [aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     sheetGesture($('#stop-sheet'));

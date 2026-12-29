@@ -32,6 +32,7 @@ TITLES = {
     "schedule": "Schedule",
     "rooms": "Rooms",
     "weights": "Room weights",
+    "cold_rooms": "Cold-room protection",
     "sensors": "HVAC sensors",
     "presence": "Presence",
     "comfort": "Comfort scoring",
@@ -58,7 +59,7 @@ TASKS: dict[str, tuple[str, ...]] = {
     "comfort": ("display",),
     "safety": ("stop_handoff", "safety", "off", "writes"),
     "ha": ("thermostat", "sensors", "weather"),
-    "people": ("presence", "aux_heat"),
+    "people": ("cold_rooms", "presence", "aux_heat"),
     "advanced": (
         "bands",
         "display",
@@ -98,6 +99,9 @@ ABS_TEMP = {
     "stop_handoff.cool_f",
     "metrics.hdd_base_f",
     "insights.ideal_temp_f",
+    "cold_rooms.min_f",
+    "cold_rooms.boost_f",
+    "cold_rooms.outdoor_below_f",
 }
 
 

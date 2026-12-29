@@ -172,6 +172,12 @@ def fallback_plan(
     step = timedelta(minutes=s.planner.step_min)
     n = int((horizon_h or s.planner.horizon_h) * 60 // s.planner.step_min)
     hold = valid_current(s, current) if s.planner.fallback_source == "thermostat" else None
+    if (
+        hold is not None
+        and s.cold_rooms.enabled
+        and math.isclose(hold[0], s.cold_rooms.boost_f, abs_tol=_AWAY_BAND_TOL)
+    ):
+        hold = None  # the bot's own cold-room boost, not a household choice
     stale_away_residue = False
     if hold is not None and house != HouseState.EMPTY:
         away_heat, away_cool = fallback_setpoints(s, "away")

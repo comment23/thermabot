@@ -12,6 +12,9 @@
     <span class="action-pill {{ snap.thermostat.hvac_action or snap.thermostat.hvac_mode }}"><span data-testid="hvac-mode">{{ snap.thermostat.hvac_mode }}</span>{% if snap.thermostat.hvac_action %} · {{ snap.thermostat.hvac_action }}{% endif %}</span>
   </div>
   {% if stale_tstat %}<p class="banner">Writes paused until a fresh reading. Last reading {{ snap.thermostat.last_reported|localtime }}.</p>{% endif %}
+  {% if cold_rooms %}<p class="banner" data-testid="cold-rooms">Cold {{ 'room' if cold_rooms|length == 1 else 'rooms' }}:
+    {% for key, t in cold_rooms.items() %}{{ key|replace('_', ' ') }} {{ t|temp(units) }}{{ ', ' if not loop.last }}{% endfor %}.
+    {{ 'Holding' if mode.key == 'active' and eff.state != 'OVERRIDE' else 'Control would hold' }} at least {{ settings.cold_rooms.boost_f|temp(units) }} until warmer.</p>{% endif %}
   <div class="gauge" data-testid="gauge" style="--heat: {{ snap.thermostat.heat_sp or 60 }}; --cool: {{ snap.thermostat.cool_sp or 80 }}; --here: {{ snap.thermostat.current_temp or 70 }};">
     <span class="gauge-heat">Heat {{ snap.thermostat.heat_sp|temp(units) }}</span>
     <span class="gauge-bar" aria-hidden="true"><i></i></span>

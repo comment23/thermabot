@@ -18,14 +18,10 @@ Every signed-in page shows one status bar:
   mode, Stop and named status/account icons remain available; system details do not disappear.
 - The account menu groups Account, Switch theme and Log out. Theme selection still persists.
 
-Home and Safety & control show a dedicated Thermabot controls card. Start watching always
-starts SHADOW; Stop explains whether a guarded comfort handoff will be attempted.
-
-Control is not a one-tap action. Automatic readiness checks are separate from the Owner's
-clickable acknowledgements. The acknowledgements and typed confirmation remain usable while
-readiness is blocked, but Start control stays disabled until both parts are complete.
-The page shows the next blocker and an expandable list, and Refresh checks updates readiness
-without discarding the review. The server independently enforces all checks and `ACTIVE`.
+Home and Safety & control show a dedicated Thermabot controls card. **Start control** is one
+click for an Owner; Start watching starts SHADOW; Stop explains whether a guarded comfort
+handoff will be attempted. Safety & control lists the automatic checks with the next blocker,
+and Refresh checks updates them. The server independently enforces every check.
 
 ## Navigation
 
@@ -97,12 +93,9 @@ Each plan step stores tagged `factors`, the `evaluate()` `Decision`, and the ful
 
 ## Safety
 
-`GET /api/readiness` (Owner) reports tracked seven-day Watch evidence, a fitted model,
-Home Assistant health, sensors, device capabilities, the stop band, preliminary safety-net
-configuration, and a current plan. Configuration is not proof that the HA safety net works.
-Control requires the Owner's review of the history and independent safety net, plus the typed
-word `ACTIVE`. The [setup guide](setup.md#watch-control-and-stop) documents the evidence
-thresholds and restart behavior. Restarts preserve the saved mode; failed or interrupted
+`GET /api/readiness` (Owner) reports Home Assistant/thermostat freshness, configured sensors and
+device capabilities; Control requires all three. The [setup guide](setup.md#watch-control-and-stop)
+documents restart behavior. Restarts preserve the saved mode; failed or interrupted
 Stops keep persistent warnings and cannot resume control. Limits remain tighten-only;
 saving shows a diff and asks for `SAVE`.
 

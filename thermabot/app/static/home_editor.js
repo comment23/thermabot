@@ -69,6 +69,8 @@
           data-r-weight="${block}" value="${value}" placeholder="Not used"></label>`;
       }).join('');
       const tolerance = settings.display.units === 'C' ? Math.round(c.tol * 5 / 9 * 10) / 10 : c.tol;
+      const celsius = settings.display.units === 'C';
+      const minTemp = c.min_f == null ? '' : celsius ? Math.round((c.min_f - 32) * 5 / 9 * 10) / 10 : c.min_f;
       const el = document.createElement('article');
       el.className = 'room-editor';
       el.dataset.homeRoom = key;
@@ -99,6 +101,7 @@
             <label>Stale after (minutes)<input type="number" min="0" step="any" data-r="stale_min" value="${c.stale_min}"></label>
             <label>Unavailable after (minutes)<input type="number" min="0" step="any" data-r="dead_min" value="${c.dead_min}"></label>
           </div>
+          ${key === 'thermostat' ? '' : `<label>Cold-room minimum (°${celsius ? 'C' : 'F'})<input type="number" step="any" data-r="min_f" value="${minTemp}" placeholder="Default (lower for basements)"></label>`}
           <label class="review-check"><input type="checkbox" data-r="aux_heat_detect"${c.aux_heat_detect ? ' checked' : ''}><span>Observe auxiliary heat in this room</span></label>
         </details>
         <small class="field-error" data-error-for="rooms.${esc(key)}"></small>`;
@@ -121,6 +124,12 @@
           cfg[k] = input.value.trim() === '' ? '' : Number(input.value);
           if (k === 'tol' && settings.display.units === 'C' && typeof cfg[k] === 'number')
             cfg[k] = input.dataset.edited ? Math.round(cfg[k] * 1.8 * 10) / 10 : base.tol;
+        }
+        const min = $('[data-r=min_f]', row);
+        if (min?.dataset.edited) {
+          const n = Number(min.value);
+          cfg.min_f = min.value.trim() === '' ? null
+            : settings.display.units === 'C' ? Math.round((n * 9 / 5 + 32) * 2) / 2 : n;
         }
         rooms[key] = cfg;
         for (const input of row.querySelectorAll('[data-r-weight]')) {
