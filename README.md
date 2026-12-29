@@ -14,8 +14,7 @@ over convenience.
 |---|---|---|
 | Application | 0.7.0 | Room tools and simplified settings; distributed as a prerelease, not stable/live acceptance |
 | Stable | v0.6.7 | Historical release retained in the private archive; its history is not copied here |
-| Add-on candidate | [0.7.0-rc.4](CHANGELOG.md#070-rc4---2026-12-28-unpublished-candidate) | Cold-room protection and one-click Start control; not yet published |
-| Add-on prerelease | [0.7.0-rc.3](CHANGELOG.md#070-rc3---2026-12-15-prerelease) | Saved-mode recovery; images publish from main after CI; live acceptance remains pending |
+| Add-on prerelease | [0.7.0-rc.4](CHANGELOG.md#070-rc4---2026-12-28-prerelease) | Cold-room protection and one-click Start control; images publish from main after CI; live acceptance remains pending |
 | GitHub prerelease | [v0.7.0-rc.1](https://github.com/comment23/thermabot/releases/tag/v0.7.0-rc.1) | Versioned prerelease; see [release notes](CHANGELOG.md#070-rc1---2026-11-26-prerelease) and [scoped UAT evidence](docs/uat-0.7.0.md) |
 
 Wait for successful `addon-publish` and anonymous image-resolution checks before installing

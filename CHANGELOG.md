@@ -5,9 +5,11 @@ stable releases and do not satisfy any documented live-soak or owner-review gate
 notes are retained here, but historical source tags and release assets are not copied from the
 private development repository.
 
-## 0.7.0-rc.4 - 2026-12-28 (unpublished candidate)
+## 0.7.0-rc.4 - 2026-12-28 (prerelease)
 
-Application version `0.7.0`; add-on and Compose version `0.7.0-rc.4`.
+Application version `0.7.0`; add-on and Compose version `0.7.0-rc.4`. Images publish from
+`main` after CI; wait for successful publication before updating. This update does not create a
+GitHub release/tag or satisfy the pending live SHADOW soak and Owner-review gates.
 
 - **Cold-room protection.** While an occupied room reads below its minimum (65°F by default,
   62°F for basements, or a per-room value) in heating weather, Control holds at least 74°F and

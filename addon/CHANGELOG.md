@@ -1,6 +1,6 @@
 # thermabot add-on changelog
 
-## 0.7.0-rc.4 - 2026-12-28 (unpublished candidate)
+## 0.7.0-rc.4 - 2026-12-28 (prerelease)
 
 - Cold-room protection: holds at least 74°F and circulates the fan while an occupied room is
   below 65°F (basements 62°F, or a per-room minimum). Change it under **Home & rooms**.

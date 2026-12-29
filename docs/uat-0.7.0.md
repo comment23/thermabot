@@ -293,4 +293,32 @@ publication: local Docker's Linux engine is unavailable. Real HA reboot/Supervis
 physical thermostat/phone/browser behavior, independent watchdog drills, Linux VM,
 seven-day live SHADOW soak and human Owner review are **NOT RUN** by this candidate QA.
 No live installation, safety-net disable, stable release or physical actuation is authorized
-by these results.
+## Cold-room and one-click Control candidate QA (2026-12-28)
+
+Application **0.7.0**, add-on/Compose **0.7.0-rc.4**, based on public main
+`c7f910d2635ecc35837d094f738c4a791b076ac8`. Tested source: commit
+`6e4961a23f74ef26b8a46d89bb8eaf1098ea3603`, tree `8e3393f475dfbdb7b400452ffa2406da4512624b`.
+This is pre-push QA on Windows, Python 3.12.12, with simulated HA/weather and isolated loopback
+browser contexts only.
+
+```powershell
+python -m pytest tests\unit tests\integration tests\e2e tests\uat -q
+# 1382 collected: 1380 passed, 2 failed on the test machine (below).
+python -m pytest tests\unit -q --cov=thermabot.core --cov-fail-under=90
+# PASS: 617 passed; core coverage 94.89%.
+ruff format --check .
+ruff check .
+mypy --strict thermabot
+python scripts\check_addon_config.py
+git diff --check
+# PASS; manifest resolves the rc.4 amd64/aarch64 image names.
+```
+
+The two failures passed when rerun on the same commit: the vendor-hash test failed only because
+the checkout had CRLF line endings (rerun with committed LF bytes), and one member-permissions
+journey drew a test-server port Chromium blocks (`ERR_UNSAFE_PORT`).
+
+UAT-31/32/36 cover one-click Start control, cold-room boost/release and wall-panel changes.
+Real HA reboot, physical thermostat/fan behavior (including the Trane's own schedule), phone
+behavior, native image startup/scans (delegated to CI), live soak and Owner review are
+**NOT RUN**.
