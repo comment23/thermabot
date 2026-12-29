@@ -152,12 +152,27 @@ def test_customer_sees_runtime_sensor_fault_and_recovery(
 @pytest.mark.brd("FR-KILL-1")
 @pytest.mark.brd("FR-KILL-2")
 @pytest.mark.brd("FR-ALR-1")
-def test_customer_starts_watch_and_stops_without_writes(page: Page, srv: Srv, lab: Lab) -> None:
+@pytest.mark.brd("FR-UI-1")
+@pytest.mark.parametrize(("width", "theme"), [(390, "dark"), (1440, "light")])
+def test_customer_starts_watch_and_stops_without_writes(
+    page: Page, srv: Srv, lab: Lab, width: int, theme: str
+) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(color_scheme=theme)
     login(page, srv, "alex")
     expect(page.locator("[data-testid=state-badge]")).to_have_attribute("data-state", "DISABLED")
     page.locator("[data-watch-action]").click()
     expect(page.locator("[data-testid=state-badge]")).to_have_attribute("data-state", "SHADOW")
     apply_scenario(page, srv, "healthy")
+    expect(page.locator("[data-testid=now] .label")).to_have_text("Current conditions")
+    expect(page.locator("[data-testid=not-sent]")).to_have_text("Shadow · not sent")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if width == 390:
+        now = page.locator("[data-testid=now]").bounding_box()
+        next_card = page.locator("[data-testid=next]").bounding_box()
+        timeline = page.locator("[data-testid=timeline]").bounding_box()
+        assert now is not None and next_card is not None and timeline is not None
+        assert now["y"] < next_card["y"] < timeline["y"]
     assert lab.evidence()["kill_switch"] == "on"
     assert lab.transport.ha.states["input_boolean.thermabot_enabled"]["state"] == "on"
     outage = apply_scenario(page, srv, "ha-outage")

@@ -5,6 +5,16 @@ stable releases and do not satisfy any documented live-soak or owner-review gate
 notes are retained here, but historical source tags and release assets are not copied from the
 private development repository.
 
+## 0.7.0-rc.5 - 2026-12-29 (prerelease)
+
+Application version `0.7.0`; add-on and Compose version `0.7.0-rc.5`. Wait for
+successful image publication and anonymous resolution before updating. This prerelease
+does not satisfy the pending live SHADOW soak or Owner-review gates.
+
+- Refresh Home with the Field Console layout, clearer current conditions and recommendation,
+  and a graphite-and-mint dark theme. Existing light/dark preferences remain available.
+- Keep room freshness, Stop, safety states and the Shadow "not sent" indicator visible.
+
 ## 0.7.0-rc.4 - 2026-12-28 (prerelease)
 
 Application version `0.7.0`; add-on and Compose version `0.7.0-rc.4`. Images publish from
