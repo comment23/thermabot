@@ -168,7 +168,7 @@ when a prerequisite failed or only policy-level regression evidence exists.
 | ID | Priority | Customer action / injection | Expected result | Evidence |
 | --- | --- | --- | --- | --- |
 | UAT-51 | P1 | Settings -> Backup, Health, Account, Users -> another Settings task | Settings tab bar remains visible and active destination highlighted, subject to role | V, U |
-| UAT-52 | P1 | Phone/tablet/desktop shell, status/actions, themes and account menu | No horizontal overflow; clear Stop/mode; navigation remains usable across supported widths | V |
+| UAT-52 | P1 | Phone/tablet/desktop shell, Field Console Home hierarchy, status/actions, themes and account menu | No horizontal overflow; clear live conditions and not-sent recommendation in Shadow; clear Stop/mode; navigation remains usable across supported widths | V |
 | UAT-53 | P1 | Keyboard dialogs/focus, accessible names, touch targets and light/dark contrast | Existing checks pass: normal targets >=44 px (0.5 px tolerance), documented compact-header exception; WCAG AA computed contrast | V |
 | UAT-54 | P2 | Cold-cache page loads and history chart downsampling | <=307,200 bytes per page excluding uPlot; charts <=500 plotted points; no console errors | V |
 | UAT-55 | P1 | Relative links under ingress prefix, session cookies, back/forward/reload | No root-relative escape; correct secure-cookie handling; no lost draft without user action | V, R |

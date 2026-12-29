@@ -1,6 +1,6 @@
 # Thermabot UI redesign
 
-The interface is a calm status screen. It answers three questions: what mode the bot is in, what it will do next, and why. The stack stays server-rendered: Jinja2, vendored htmx, a small `app.js`, and uPlot for long history charts. There is no SPA framework, no build step, and no request to a host outside this app.
+The interface is an instrumented status screen. It answers three questions: what mode the bot is in, what it will do next, and why. The stack stays server-rendered: Jinja2, vendored htmx, a small `app.js`, and uPlot for long history charts. There is no SPA framework, no build step, and no request to a host outside this app.
 
 ## Status bar
 
@@ -68,7 +68,13 @@ editable alongside the people editor. These changes do not start or stop thermos
 
 ## Home
 
-Home starts with explicit lifecycle controls, followed by Right now, Next recommendation,
+Home uses the **Field Console** hierarchy: a high-contrast live temperature, a concise
+upcoming recommendation, and an immediately scannable 24-hour plan. Its dark palette uses
+graphite surfaces with a restrained mint accent; the selected or system theme still controls
+light/dark mode. Room freshness and Shadow's "not sent" state stay explicit. Health, Stop,
+and safety information remain visible.
+
+Home starts with explicit lifecycle controls, followed by Current conditions, Next recommendation,
 Next 24 hours, floor-grouped room tiles, and Quick actions. Configured rooms with no reading
 remain visible as waiting; stale readings remain hidden. Members see their own room and
 read-only bands, not lifecycle controls.

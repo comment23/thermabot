@@ -1,5 +1,5 @@
 <section id="home-now" class="card now" data-testid="now" data-state="{{ eff.state }}"{% if stale_tstat %} data-stale="1"{% endif %}>
-  <p class="label">Right now</p>
+  <p class="label">Current conditions</p>
   {% if eff.label == 'SETUP NEEDED' %}
   <p class="banner" data-testid="setup-needed">Setup needed: no thermostat is configured, so the bot reads no climate entity and never writes to Home Assistant.
     {% if p and p.can('edit_safety') %}<a href="{{ up }}setup" data-testid="setup-link">Run setup</a>{% else %}Ask an Owner to run setup.{% endif %}</p>
