@@ -24,7 +24,7 @@ from thermabot.adapters import db
 from thermabot.adapters.ha_rest import MIRROR_ENTITY, HAError, HARest, WriteRefused, _call_service
 from thermabot.app.units import c_to_f_exact, delta_c_to_f, temperature_scale
 from thermabot.config import Settings
-from thermabot.core import safety, statemachine
+from thermabot.core import coldroom, safety, statemachine
 from thermabot.core.guards import GuardCtx, WriteRecord, evaluate, readable
 from thermabot.core.overrides import OVERRIDE_COMMAND_STATES, override_command_key
 from thermabot.core.schedule import block_at, next_boundary
@@ -49,6 +49,7 @@ OVERRIDE_READBACK_TOL_F = 0.000001
 OVERRIDE_PENDING_TIMEOUT = timedelta(minutes=3)
 CONTEXT_MATCH_S = 90
 RESTORE_FAIL_BLOCK = timedelta(minutes=10)
+COOL_HOLD_AFTER_BOOST = timedelta(hours=3)
 WATCHDOG_LAST_ENTITY = "input_datetime.thermabot_watchdog_last"
 
 
@@ -154,6 +155,7 @@ def thermostat(st: dict[str, Any], read_at: datetime | None = None) -> Thermosta
         target_temp_step=step,
         temperature_unit=unit,
         fan_mode=a.get("fan_mode"),
+        fan_modes=[v.lower() for v in a.get("fan_modes") or [] if isinstance(v, str)],
         preset_mode=a.get("preset_mode"),
         humidity=_num(a.get("current_humidity")),
         last_reported=seen,
@@ -457,6 +459,8 @@ class Controller:
         self._pending_write: WriteRecord | None = None
         self._failed_step: datetime | None = None  # plan step t that hit write_failed
         self.hold_until: datetime | None = None
+        self.cold: dict[str, float] = {}  # rooms currently held by cold-room protection
+        self._cold_seen: datetime | None = None
         self.watchdog_last: datetime | None = None  # last_changed of WATCHDOG_LAST_ENTITY
         self._write_lock = asyncio.Lock()
         self._stopping = False
@@ -656,6 +660,39 @@ class Controller:
         )
 
     # ---- external change (FR-OVR-3) -------------------------------------------------
+    def _matches_bot_write(self, old: dict[str, Any], new: dict[str, Any], now: datetime) -> bool:
+        """True when every changed value is one the bot itself wrote recently. Polled states
+        and later integration refreshes do not carry the context of our service call."""
+        cut = now - timedelta(minutes=statemachine.RECENT_WRITE_MIN)
+        writes = self.recent_writes(now, include_failed=True)
+        if self._pending_write is not None:
+            writes.append(self._pending_write)
+        sent = [w.data for w in writes if w.t >= cut]
+
+        def wrote(value: float | str | None, *keys: str) -> bool:
+            for data in sent:
+                for key in keys:
+                    have = data.get(key)
+                    if isinstance(value, float) and isinstance(have, int | float):
+                        if abs(value - have) <= READBACK_TOL_F:
+                            return True
+                    elif isinstance(value, str) and str(have).lower() == value:
+                        return True
+            return False
+
+        a, b = thermostat(old), thermostat(new)
+        if a.hvac_mode != b.hvac_mode:
+            return wrote(b.hvac_mode, "hvac_mode")  # setpoints follow a mode switch
+        return all(
+            before == after or wrote(after, *keys)
+            for before, after, keys in (
+                (a.heat_sp, b.heat_sp, ("target_temp_low", "temperature")),
+                (a.cool_sp, b.cool_sp, ("target_temp_high", "temperature")),
+                (a.fan_mode, b.fan_mode, ("fan_mode",)),
+                (a.preset_mode or "none", b.preset_mode or "none", ("preset_mode",)),
+            )
+        )
+
     def on_thermostat_change(
         self,
         old: dict[str, Any],
@@ -663,7 +700,7 @@ class Controller:
         now: datetime,
         watchdog_user: str | None = None,
     ) -> str:
-        """Feed every WS state_changed for the thermostat. Opens an 'external' override
+        """Compare two thermostat states. Opens an 'external' override
         when a person (not the bot, not the watchdog) changed a watched attribute.
         A change within 2 min of watchdog_last is 'watchdog': alert + 60 min no-off hold."""
         ctx = new.get("context") or {}
@@ -691,6 +728,8 @@ class Controller:
             watchdog_last=self.watchdog_last,
             now=now,
         )
+        if kind == "external" and self._matches_bot_write(old, new, now):
+            kind = "bot"
         if kind == "watchdog":
             self.hold_until = now + timedelta(minutes=statemachine.WATCHDOG_HOLD_MIN)
             self.alerts.append(
@@ -739,6 +778,12 @@ class Controller:
         override_id: int | None = None
         override_pending = False
         if snap is not None and self.entity:  # v0.2.0: not configured -> no actions at all
+            cold = coldroom.cold_rooms(snap, self.settings, self.cold)
+            if cold.keys() != self.cold.keys():
+                log.info("cold rooms: %s", ", ".join(sorted(cold)) or "none")
+            self.cold = cold
+            if cold:
+                self._cold_seen = now
             restore = safety.check(snap, self.settings, block_at(self.settings.schedule, now), now)
             if restore is not None:
                 actions = [restore.action]
@@ -750,7 +795,16 @@ class Controller:
                     if pending_actions is not None:
                         actions, override_pending = pending_actions, True
                 elif step is not None and step.t != self._failed_step:
-                    actions = diff(step, snap, self.entity)
+                    protected = coldroom.protect(
+                        step,
+                        snap,
+                        self.settings,
+                        cold,
+                        now,
+                        boosted_recently=self._cold_seen is not None
+                        and now - self._cold_seen < COOL_HOLD_AFTER_BOOST,
+                    )
+                    actions = diff(protected, snap, self.entity)
         manual_override = override_id is not None
         if override_id is not None and override_pending and not actions:
             empty_ctx = GuardCtx(

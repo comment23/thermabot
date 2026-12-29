@@ -588,7 +588,6 @@ dialog.sheet::backdrop { background: rgba(16, 24, 32, .45); }
 .lifecycle p:last-child { margin-bottom: 0; }
 .lifecycle-actions, .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .lifecycle-actions > *, .editor-actions > * { margin: 0; min-height: 44px; }
-.control-review-grid { display: grid; gap: 16px; align-items: start; }
 .checklist { padding: 0; list-style: none; }
 .checklist .check-row { align-items: start; padding: 12px 0; border-bottom: 1px solid var(--tb-line); }
 .check-row .meta { margin: 4px 0 0; white-space: normal; }
@@ -598,9 +597,7 @@ dialog.sheet::backdrop { background: rgba(16, 24, 32, .45); }
   padding: 12px; border: 1px solid var(--tb-line); border-radius: 12px; cursor: pointer; }
 .review-check input[type="checkbox"] { flex: none; width: 24px; height: 24px; margin: 0; }
 .review-check:has(input:checked) { border-color: var(--tb-accent); background: var(--tb-bg); }
-.review-acknowledgements legend { font-size: 14px; font-weight: 700; }
-.owner-review .banner ul { padding-left: 20px; margin-bottom: 8px; }
-.readiness-details summary, .owner-review .banner summary { min-height: 44px; display: flex; align-items: center; }
+.readiness-details summary { min-height: 44px; display: flex; align-items: center; }
 .dashboard-floor { margin-bottom: 20px; }
 .dashboard-floor h4 { margin-bottom: 12px; font-size: 16px; }
 .home-map { display: grid; gap: 16px; margin: 20px 0; }
@@ -629,7 +626,6 @@ main button.map-room { display: flex; flex-direction: column; align-items: flex-
 .entity-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 main .entity-suggestions button { width: auto; min-height: 44px; margin: 0; padding: 6px 10px; font-size: 12px; }
 @media (min-width: 1000px) {
-  .control-review-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
   .home-map { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-room-editors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

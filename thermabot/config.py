@@ -130,6 +130,8 @@ class RoomCfg(BaseModel):
     floor: str = Field(default="", max_length=64, pattern=r"^[a-zA-Z0-9 _-]*$")
     devices: list[str] = Field(default_factory=list)
     tol: float = Field(default=0, ge=0)
+    # Cold-room minimum for this room; None = ColdRoomCfg.min_f (basements: 62°F).
+    min_f: float | None = Field(default=None, ge=HEAT_SP_MIN, le=72, allow_inf_nan=False)
     stale_min: float = 60
     dead_min: float = 360
     aux_heat_detect: bool = False
@@ -228,6 +230,22 @@ class OffCfg(BaseModel):
         _tighten("reevaluate_h", self.reevaluate_h, 8, "max")
         if self.outdoor_min_f > self.outdoor_max_f:
             raise ValueError("off: outdoor_min_f > outdoor_max_f")
+        return self
+
+
+class ColdRoomCfg(BaseModel):
+    """Comfort protection for rooms the thermostat cannot feel (core.coldroom)."""
+
+    enabled: bool = True
+    min_f: float = Field(default=65, ge=HEAT_SP_MIN, le=72, allow_inf_nan=False)
+    boost_f: float = Field(default=74, ge=HEAT_SP_MIN, le=76, allow_inf_nan=False)
+    circulate_fan: bool = True
+    outdoor_below_f: float = Field(default=60, ge=20, le=70, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _boost_above_min(self) -> ColdRoomCfg:
+        if self.boost_f < self.min_f:
+            raise ValueError("cold_rooms: boost_f must be at least min_f")
         return self
 
 
@@ -470,6 +488,7 @@ class Settings(BaseModel):
     aux_heat: AuxHeatCfg = Field(default_factory=AuxHeatCfg)
     nudge: NudgeCfg = Field(default_factory=NudgeCfg)
     override: OverrideCfg = Field(default_factory=OverrideCfg)
+    cold_rooms: ColdRoomCfg = Field(default_factory=ColdRoomCfg)
     off: OffCfg = Field(default_factory=OffCfg)
     safety: SafetyCfg = Field(default_factory=SafetyCfg)
     writes: WritesCfg = Field(default_factory=WritesCfg)

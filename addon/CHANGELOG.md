@@ -1,5 +1,16 @@
 # thermabot add-on changelog
 
+## 0.7.0-rc.4 - 2026-12-28 (unpublished candidate)
+
+- Cold-room protection: holds at least 74°F and circulates the fan while an occupied room is
+  below 65°F (basements 62°F, or a per-room minimum). Change it under **Home & rooms**.
+- **Start control** is one click for the Owner; the seven-day Watch gate and approval form are gone.
+- Changes you make at the thermostat now pause Thermabot until the next schedule block instead
+  of being set back. Set the thermostat to **Permanent Hold** so its own schedule does not
+  pause it too.
+- If Thermabot turns off after a Home Assistant reboot, remove the "initial" value from the
+  `thermabot_enabled` helper (see the setup guide). Turn on the add-on's Watchdog toggle too.
+
 ## 0.7.0-rc.3 - 2026-12-15 (prerelease)
 
 - Resume the saved Active, Watch or stopped mode after HA recovery and add-on restarts.

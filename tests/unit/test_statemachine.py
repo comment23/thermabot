@@ -67,16 +67,11 @@ class TestPrecedence:
         assert step(ON_ACTIVE, Live(), NOW, prev="ACTIVE")[1] == []
 
 
-class TestShadowGate:
+class TestWatchClock:
     @pytest.mark.brd("FR-MODE-3")
-    def test_active_needs_7_days(self) -> None:
-        p = turn_on(None, "shadow", NOW)
-        assert p.shadow_started_at == NOW
-        with pytest.raises(ValueError):
-            turn_on(p, "active", NOW + timedelta(days=6, hours=23))
-        assert turn_on(p, "active", NOW + timedelta(days=7)).run_mode == "active"
-        with pytest.raises(ValueError):
-            turn_on(None, "active", NOW)
+    def test_control_can_start_without_a_watch_period(self) -> None:
+        assert turn_on(None, "active", NOW).run_mode == "active"
+        assert turn_on(turn_off(ON_SHADOW, NOW), "active", NOW).run_mode == "active"
 
     @pytest.mark.brd("FR-MODE-3")
     def test_short_off_keeps_clock_long_off_resets(self) -> None:
@@ -90,15 +85,6 @@ class TestShadowGate:
     @pytest.mark.brd("FR-MODE-3")
     def test_back_to_shadow_keeps_clock(self) -> None:
         assert to_shadow(ON_ACTIVE).shadow_started_at == ON_ACTIVE.shadow_started_at
-
-    @pytest.mark.brd("FR-MODE-3")
-    def test_explicit_watch_override_keeps_real_clock(self) -> None:
-        state = turn_on(ON_SHADOW, "active", NOW, watch_override=True)
-        assert state.run_mode == "active" and state.shadow_started_at == NOW
-        with pytest.raises(ValueError):
-            turn_on(None, "active", NOW, watch_override=True)
-        with pytest.raises(ValueError):
-            turn_on(turn_off(ON_SHADOW, NOW), "active", NOW, watch_override=True)
 
 
 @pytest.mark.brd("FR-OVR-3")

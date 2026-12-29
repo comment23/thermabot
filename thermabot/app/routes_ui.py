@@ -213,7 +213,6 @@ def render(
         "sensors_missing": p is not None and cur.sensors_missing,  # v0.6.1
         "units": cur.display.units,
         "shadow_days": sm.shadow_days(st, c.clock()) if st else 0.0,
-        "shadow_min_days": sm.SHADOW_MIN_DAYS,
         "mode": mode,
         "embed": embed,
         "guest_on": bool((_kv(c, "guest") or {}).get("on")),
@@ -405,6 +404,7 @@ def home_view(c: Ctx, p: Principal) -> dict[str, Any]:
         "opening_assessment": c.opening_assessment if p.can("edit_safety") else [],
         "member": member,
         "stale_tstat": stale_tstat,
+        "cold_rooms": {k: v for k, v in c.cold_rooms.items() if not member or k == p.room},
         "plan_eta": "The first replan runs at startup." if c.plan is None else "",
         "eff_tile": _eff_tile(c),
     }

@@ -20,11 +20,18 @@ from tests.integration.mock_ha import BOT_USER_ID, GOOD_TOKEN, MockHA
 from thermabot.adapters import db
 from thermabot.adapters.ha_rest import HARest, ServiceResult
 from thermabot.app import controller as controller_module
-from thermabot.app.controller import READBACK_POLL_S, RETRY_AFTER_S, Controller, diff, readback_ok
+from thermabot.app.controller import (
+    READBACK_POLL_S,
+    RETRY_AFTER_S,
+    Controller,
+    diff,
+    readback_ok,
+    thermostat,
+)
 from thermabot.config import StopHandoffCfg
 from thermabot.core.overrides import override_command_key
 from thermabot.core.statemachine import Live, Persisted
-from thermabot.core.types import Action, PlanStep, Snapshot, ThermostatState
+from thermabot.core.types import Action, PlanStep, RoomReading, Snapshot, ThermostatState
 
 TSTAT = "climate.living_room"
 NOW = datetime(2026, 10, 5, 18, 0, tzinfo=UTC)
@@ -82,6 +89,28 @@ def setup(
     sl = Sleeps()
     c = Controller(conn, rest, settings=HOUSE, bot_user_id=BOT_USER_ID, sleep=sl, clock=lambda: NOW)
     return c, ha, sl, conn
+
+
+@pytest.mark.brd("FR-CMF-3")
+async def test_cold_room_boost_is_written_then_released(tmp_path: Path) -> None:
+    c, ha, _, _ = setup(tmp_path)
+    ha.states[TSTAT]["state"] = "heat"
+    ha.states[TSTAT]["attributes"]["temperature"] = 68
+    plan = PlanStep(t=NOW, hvac_mode="heat", heat_sp=68)
+
+    def reading(temp: float) -> Snapshot:
+        th = thermostat(ha.states[TSTAT], NOW)
+        rooms = {"study": RoomReading(key="study", temp=temp)}
+        return Snapshot(t=NOW, thermostat=th, rooms=rooms)
+
+    await c.tick(reading(62), plan, LIVE, NOW)
+
+    assert [x["service"] for x in ha.calls] == ["set_temperature", "set_fan_mode"]
+    assert ha.states[TSTAT]["attributes"]["temperature"] == 74
+    assert ha.states[TSTAT]["attributes"]["fan_mode"] == "circulate"
+    later = NOW + timedelta(minutes=30)
+    await c.tick(reading(67), plan.model_copy(update={"t": later}), LIVE, NOW)
+    assert c.cold == {}
 
 
 def outcomes(conn: sqlite3.Connection) -> list[str]:

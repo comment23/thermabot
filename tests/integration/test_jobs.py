@@ -837,6 +837,44 @@ async def test_ha_outage_preserves_mode_and_recovers(
     await rt.aclose()
 
 
+@pytest.mark.brd("FR-OVR-3")
+async def test_tick_pauses_on_a_thermostat_change_but_not_on_its_own_write(
+    tmp_path: Path,
+) -> None:
+    from thermabot.core.statemachine import Persisted
+
+    ha = MockHA()
+    ha.states["input_boolean.thermabot_enabled"]["state"] = "on"
+    clk = Clock(NOW)
+    rt = rt_of(tmp_path, clk, ha=ha)
+    db.write_bot_state(rt.conn, Persisted(kill_switch="on", run_mode="active"), by="test", now=NOW)
+
+    async def tick(minute: int) -> None:
+        clk.t = NOW + timedelta(minutes=minute)
+        ha.states[TSTAT]["last_reported"] = clk.t.isoformat()
+        rt.ctx.plan = Plan(
+            kind="fallback",
+            created_at=clk.t,
+            steps=[PlanStep(t=clk.t, hvac_mode="heat_cool", heat_sp=67, cool_sp=75)],
+        )
+        await rt.tick(clk.t)
+
+    await tick(0)
+    written = len(ha.calls)
+    assert written and ha.states[TSTAT]["attributes"]["target_temp_low"] == 67
+    await tick(1)
+    assert rt.ctx.open_override() is None
+
+    await ha.external_change(target_temp_low=72)
+    await tick(20)
+
+    override = rt.ctx.open_override()
+    assert override is not None and override.kind == "external"
+    assert len(ha.calls) == written
+    assert ha.states[TSTAT]["attributes"]["target_temp_low"] == 72
+    await rt.aclose()
+
+
 async def test_nightly_retention_preserves_manual_and_preimport_backups(tmp_path: Path) -> None:
     from thermabot.app.recovery import create_backup
 

@@ -1,9 +1,9 @@
 name: thermabot
-version: "0.7.0-rc.3"
+version: "0.7.0-rc.4"
 slug: thermabot
 description: >-
-  Shadow-first HVAC control and automation bot. Install, let it watch for 7 days in
-  SHADOW (zero writes to your thermostat), review its plan, then switch it on. See
+  Comfort-focused HVAC control bot with cold-room protection. Set it up, preview its plan in
+  SHADOW (zero writes to your thermostat), then click Start control. See
   https://github.com/comment23/thermabot for the full README and config reference.
 url: https://github.com/comment23/thermabot
 # Supervisor pulls this image and does not build addon/Dockerfile. {arch} becomes

@@ -12,6 +12,10 @@
   {% if p.can('nudge_own') %}<a href="{{ up }}room" role="button" class="secondary outline">Nudge my room</a>{% endif %}
   {% if p.can('override') %}
   <details data-testid="override-controls" open><summary>Override</summary>
+    {% if override and override.kind == 'external' %}
+    <p data-testid="external-override" role="status">Paused: the thermostat was changed outside Thermabot.
+      Resumes {{ override.expires_at|localtime }}, or cancel below to resume now.</p>
+    {% endif %}
     <form data-api="POST api/override" data-done="Override requested" data-reload>
       <label>Target <input type="number" name="target_f" min="60" max="82" step="1" data-testid="override-target" aria-label="Target temperature"></label>
       <label>Mode <select name="mode"><option value="">(keep)</option>

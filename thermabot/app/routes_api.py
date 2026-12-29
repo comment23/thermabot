@@ -102,6 +102,7 @@ class Ctx:
     opening_assessment: list[OpeningFinding] = field(default_factory=list)
     plan: Plan | None = None
     score: float | None = None
+    cold_rooms: dict[str, float] = field(default_factory=dict)
     last_tick: datetime | None = None
     started_at: datetime | None = None
     ha_health: str = "connecting"
@@ -288,117 +289,19 @@ class ReadyCheck(BaseModel):
 
 class ReadinessOut(BaseModel):
     ready: bool
-    ready_without_watch: bool
     checks: list[ReadyCheck]
     first_write: str | None = None
 
 
-def shadow_evidence(c: Ctx, st: sm.Persisted | None, now: datetime) -> tuple[bool, str]:
-    """Require a bounded, tracked seven-day observation, not just an old start time."""
-    from thermabot.app.jobs import LOCAL_MAX_AGE, minute_key
-
-    start = now - timedelta(days=sm.SHADOW_MIN_DAYS)
-    if (
-        st is None
-        or st.shadow_started_at is None
-        or st.shadow_started_at.tzinfo is None
-        or st.shadow_started_at > start
-    ):
-        days = (
-            max(0.0, sm.shadow_days(st, now))
-            if st and st.shadow_started_at and st.shadow_started_at.tzinfo
-            else 0.0
-        )
-        return False, f"Needs 7 d of Watch; {days:.1f} d elapsed."
-    start_key, end_key = minute_key(start), _iso(now)
-    rows = c.conn.execute(
-        "SELECT ts, bot_state, snapshot_json, stale_rooms FROM samples"
-        " WHERE ts >= ? AND ts <= ? ORDER BY ts",
-        (start_key, end_key),
-    ).fetchall()
-    required = sm.SHADOW_MIN_DAYS * 24 * 60 * 95 // 100
-    if len(rows) < required:
-        return False, f"7 d needs at least 95% sampled minutes ({len(rows)}/{required} minimum)."
-    previous: datetime | None = None
-    degraded = stale = 0
-    for row in rows:
-        try:
-            stamp = datetime.fromisoformat(row["ts"])
-            snapshot = json.loads(row["snapshot_json"])
-        except (TypeError, ValueError):
-            return False, "Watch evidence contains an unreadable sample."
-        if stamp.tzinfo is None or stamp.second or stamp.microsecond:
-            return False, "Watch evidence contains an invalid sample time."
-        if (previous is None and stamp - start > LOCAL_MAX_AGE) or (
-            previous is not None and not timedelta(0) < stamp - previous <= LOCAL_MAX_AGE
-        ):
-            return False, "Watch evidence has a sampling gap longer than 3 minutes."
-        metadata = snapshot.get("_thermabot") if isinstance(snapshot, dict) else None
-        if (
-            row["bot_state"] != "SHADOW"
-            or not isinstance(metadata, dict)
-            or metadata.get("state") not in {"SHADOW", "DEGRADED", "OVERRIDE"}
-        ):
-            return False, "Watch evidence contains an untracked or non-Shadow sample."
-        if metadata["state"] == "DEGRADED" and metadata.get("degraded_reason") not in {
-            "ha",
-            "weather",
-            "sensors",
-        }:
-            return False, "Watch evidence contains a degraded sample without a known reason."
-        degraded += metadata["state"] == "DEGRADED"
-        stale += bool(row["stale_rooms"])
-        previous = stamp
-    if previous is None or not timedelta(0) <= now - previous <= LOCAL_MAX_AGE:
-        return False, "Watch evidence is not current."
-    write = c.conn.execute(
-        "SELECT 1 FROM writes WHERE ts >= ? AND ts <= ?"
-        " AND (outcome='sent' OR (outcome='failed' AND COALESCE(guard, '') != 'not_sent'))"
-        " LIMIT 1",
-        (start_key, end_key),
-    ).fetchone()
-    if write:
-        return False, "A sent or unconfirmed thermostat write occurred during the Watch window."
-    events = c.conn.execute(
-        "SELECT action, detail_json FROM audit WHERE ts >= ? AND ts <= ?"
-        " AND action IN ('kill_off', 'kill_on', 'restart_to_shadow')",
-        (start_key, end_key),
-    ).fetchall()
-    for event in events:
-        if event["action"] != "kill_on":
-            return False, "Watch was interrupted during the seven-day window."
-        try:
-            detail = json.loads(event["detail_json"])
-        except (TypeError, ValueError):
-            return False, "Watch transition history is unreadable."
-        if not isinstance(detail, dict) or detail.get("mode") != "shadow":
-            return False, "Control was enabled during the seven-day Watch window."
-    return (
-        True,
-        f"{len(rows)} samples; {degraded} degraded, {stale} with stale rooms. Review required.",
-    )
-
-
 def readiness_of(c: Ctx) -> ReadinessOut:
-    """Checks enforced by the server before the Owner may enable Active."""
-    from thermabot.app.controller import stop_handoff_action
-    from thermabot.app.jobs import active_model, current_step
+    """What Control needs to work at all; the server enforces these before enabling it.
+    Write guards and hard safety limits apply to every write regardless."""
+    from thermabot.app.jobs import current_step
     from thermabot.app.present import action_sentence
     from thermabot.app.units import temperature_scale
-    from thermabot.core.guards import GuardCtx, hard_limits
-    from thermabot.core.thermal import in_range
 
     now = c.clock()
-    st = db.read_bot_state(c.conn)
-    soak_ok, soak_detail = shadow_evidence(c, st, now)
-    stop_warning = stop_warning_of(c)
     s = load_settings(c)
-    try:
-        params, _, _ = active_model(c.conn, s.planner)
-        model_ok = params is not None and in_range(params) and math.isfinite(params.sigma)
-    except (ValidationError, ValueError, TypeError, AttributeError) as exc:
-        log.error("active thermal model is invalid: %s", type(exc).__name__)
-        model_ok = False
     snap = c.snapshot
     th = snap.thermostat if snap else None
     caps = (
@@ -414,12 +317,6 @@ def readiness_of(c: Ctx) -> ReadinessOut:
         and th.min_temp < th.max_temp
         and bool({"heat_cool", "auto"}.intersection(th.hvac_modes))
     )
-    watch = (
-        st is not None
-        and st.kill_switch == "on"
-        and st.run_mode == "shadow"
-        and c.eff().state == "SHADOW"
-    )
     fresh = (
         c.ha_health == "ok"
         and c.last_tick is not None
@@ -429,52 +326,7 @@ def readiness_of(c: Ctx) -> ReadinessOut:
         and timedelta(0) <= now - th.last_reported <= timedelta(minutes=sm.TSTAT_MAX_AGE_MIN)
         and s.thermostat.entity_id == c.running_entity
     )
-    handoff = False
-    if caps and th is not None and th.min_temp is not None and th.max_temp is not None:
-        action, _ = stop_handoff_action(s, th, s.thermostat.entity_id)
-        if action is not None:
-            guard = GuardCtx(
-                kill_switch="on",
-                ha_mirror="on",
-                run_mode="active",
-                snapshot=snap,
-                settings=s,
-                now=now,
-                device_min_f=th.min_temp,
-                device_max_f=th.max_temp,
-            )
-            limited, _ = hard_limits(action, guard)
-            handoff = limited is not None and limited.data == action.data
-    net = c.heartbeat_configured or c.watchdog_helper == "on"
-    plan_ok = (
-        c.plan is not None
-        and bool(c.plan.steps)
-        and timedelta(0) <= now - c.plan.created_at <= timedelta(hours=2)
-    )
     checks = [
-        ReadyCheck(
-            id="watch",
-            ok=watch,
-            label="Watching without an active override",
-            detail="Watch is running"
-            if watch
-            else "Start Watch and resolve any degraded state or override.",
-        ),
-        ReadyCheck(
-            id="stop_warning",
-            ok=stop_warning is None,
-            label="Previous stop checked",
-            detail="No unresolved stop warning"
-            if stop_warning is None
-            else "Check the thermostat and acknowledge the stop warning.",
-        ),
-        ReadyCheck(id="soak", ok=soak_ok, label="Seven-day Watch evidence", detail=soak_detail),
-        ReadyCheck(
-            id="model",
-            ok=model_ok,
-            label="Thermal model fitted",
-            detail="A valid model is active" if model_ok else "No valid fitted model is active.",
-        ),
         ReadyCheck(
             id="ha",
             ok=fresh,
@@ -499,28 +351,6 @@ def readiness_of(c: Ctx) -> ReadinessOut:
             if caps
             else "A dual-setpoint mode, unit, step, and range are required.",
         ),
-        ReadyCheck(
-            id="handoff",
-            ok=handoff,
-            label="Stop comfort band configured",
-            detail="Owner-approved band is compatible with current device capabilities"
-            if handoff
-            else "Configure a stop band compatible with the device and safety limits.",
-        ),
-        ReadyCheck(
-            id="net",
-            ok=net,
-            label="Safety-net configuration present",
-            detail="Configuration is not proof the HA safety net works; verify it independently."
-            if net
-            else "Configure a heartbeat or armed watchdog; independently verify the safety net.",
-        ),
-        ReadyCheck(
-            id="plan",
-            ok=plan_ok,
-            label="Recent plan available",
-            detail="A recent plan is available" if plan_ok else "Wait for a current plan.",
-        ),
     ]
     first: str | None = None
     if c.plan is not None:
@@ -529,12 +359,7 @@ def readiness_of(c: Ctx) -> ReadinessOut:
         )
         if nxt is not None:
             first = action_sentence(nxt, s.display.units)
-    return ReadinessOut(
-        ready=all(ch.ok for ch in checks),
-        ready_without_watch=all(ch.ok for ch in checks if ch.id != "soak"),
-        checks=checks,
-        first_write=first,
-    )
+    return ReadinessOut(ready=all(ch.ok for ch in checks), checks=checks, first_write=first)
 
 
 @router.get("/api/readiness", response_model=ReadinessOut)
@@ -781,9 +606,6 @@ async def _kill(body: KillIn, request: Request, c: Ctx, p: Principal) -> KillOut
     cur = db.read_bot_state(c.conn)
     restore: RestoreStatus | None = None
     restore_detail: str | None = None
-    watch_evidence: str | None = None
-    if body.watch_override_reason is not None and not (body.enabled and body.mode == "active"):
-        raise HTTPException(422, "A Watch exception applies only to one Control start.")
     if body.enabled:
         if not p.can("kill_on"):
             raise HTTPException(403, "needs kill_on")
@@ -795,30 +617,11 @@ async def _kill(body: KillIn, request: Request, c: Ctx, p: Principal) -> KillOut
             raise HTTPException(403, "needs set_active")
         if body.mode == "active":
             readiness = readiness_of(c)
-            if not readiness.ready and not (
-                body.watch_override_reason is not None and readiness.ready_without_watch
-            ):
+            if not readiness.ready:
                 why = "; ".join(check.detail for check in readiness.checks if not check.ok)
                 c.audit(p, "kill_on_denied", request, mode=body.mode, why=why)
                 raise HTTPException(409, f"Control unavailable: {why}")
-            if (
-                body.confirmation != "ACTIVE"
-                or not body.reviewed_shadow
-                or not body.reviewed_safety_net
-            ):
-                why = (
-                    "Owner review of Watch evidence and the HA safety net, plus ACTIVE "
-                    "confirmation, is required."
-                )
-                c.audit(p, "kill_on_denied", request, mode=body.mode, why=why)
-                raise HTTPException(409, why)
-        try:
-            new = sm.turn_on(
-                cur, body.mode, now, watch_override=body.watch_override_reason is not None
-            )
-        except ValueError as e:
-            c.audit(p, "kill_on_denied", request, mode=body.mode, why=str(e))
-            raise HTTPException(409, str(e)) from e
+        new = sm.turn_on(cur, body.mode, now)
         if body.mode == "active":
             # Keep Watch persisted while awaiting HA, then recheck before enabling writes.
             try:
@@ -833,14 +636,10 @@ async def _kill(body: KillIn, request: Request, c: Ctx, p: Principal) -> KillOut
                     503, "Control was not enabled; check the Home Assistant enable mirror."
                 ) from e
             readiness = readiness_of(c)
-            if not readiness.ready and not (
-                body.watch_override_reason is not None and readiness.ready_without_watch
-            ):
+            if not readiness.ready:
                 why = "; ".join(check.detail for check in readiness.checks if not check.ok)
                 c.audit(p, "kill_on_denied", request, mode=body.mode, why=why)
                 raise HTTPException(409, f"Control unavailable: {why}")
-            watch_evidence = next(check.detail for check in readiness.checks if check.id == "soak")
-            new = new.model_copy(update={"shadow_started_at": None})
     else:
         previous_warning: str | None = None
         handoff_pending = False
@@ -937,17 +736,7 @@ async def _kill(body: KillIn, request: Request, c: Ctx, p: Principal) -> KillOut
                     if handoff_pending and restore != "failed":
                         db.write_kv(c.conn, STOP_WARNING_KEY, previous_warning or "", now=now)
     if body.enabled:
-        with c.conn:
-            c.conn.execute("BEGIN")
-            if body.watch_override_reason is not None:
-                c.audit(
-                    p,
-                    "watch_override",
-                    request,
-                    reason=body.watch_override_reason,
-                    watch_evidence=watch_evidence,
-                )
-            db.write_bot_state(c.conn, new, by=p.username, now=now)
+        db.write_bot_state(c.conn, new, by=p.username, now=now)
     mirror_ok = True
     try:
         if not (body.enabled and body.mode == "active"):
@@ -993,10 +782,6 @@ async def _kill(body: KillIn, request: Request, c: Ctx, p: Principal) -> KillOut
         restore=restore,
         restore_detail=restore_detail,
         mirror_ok=mirror_ok,
-        reviewed_shadow=body.reviewed_shadow if body.mode == "active" else None,
-        reviewed_safety_net=body.reviewed_safety_net if body.mode == "active" else None,
-        watch_override_reason=body.watch_override_reason,
-        watch_evidence=watch_evidence,
     )
     eff = c.eff()
     c.broker.publish(
